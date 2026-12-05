@@ -6,6 +6,7 @@ import {
   computeTagResonance,
   hydrateFanCardFields,
   formatFanShareCode,
+  normalizeAuthorRelation,
 } from '../data/fanTagsAndPool.js';
 import { CARD_EXP_MAP, WORLD_STAGES, getWorldProgress } from '../data/worldLevels.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
@@ -16,6 +17,7 @@ import {
   cloudLikeCard,
   cloudLookupCardByCode,
   cloudFetchLeaderboard,
+  verifyAndFollowMaowu,
 } from './biliToyBridge.js';
 
 const STORAGE_KEY = 'maowu_million_fans_v1';
@@ -33,6 +35,29 @@ function createDefaultDraftTags() {
   };
 }
 
+const DEMO_RELATION_PRESETS = [
+  {
+    label: 'N · 刚关注萌新（关注3天·无牌）',
+    relation: { isFollowing: true, followDays: 3, hasFanMedal: false, fanMedalLevel: 0, isCharging: false, viaSdk: false },
+  },
+  {
+    label: 'R · 常驻观众（关注45天·无牌）',
+    relation: { isFollowing: true, followDays: 45, hasFanMedal: false, fanMedalLevel: 0, isCharging: false, viaSdk: false },
+  },
+  {
+    label: 'SR · 半年戴牌粉（关注210天·粉丝牌Lv.6）',
+    relation: { isFollowing: true, followDays: 210, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 6, isFanMedalActive: true, isCharging: false, viaSdk: false },
+  },
+  {
+    label: 'SSR · 年更铁粉（关注420天·粉丝牌Lv.11）',
+    relation: { isFollowing: true, isOldFan: true, followDays: 420, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 11, isFanMedalActive: true, isCharging: false, viaSdk: false },
+  },
+  {
+    label: 'UR · 殿堂满贯（包月充电+粉丝牌Lv.15+关注560天）',
+    relation: { isFollowing: true, isOldFan: true, followDays: 560, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 15, isFanMedalActive: true, isCharging: true, viaSdk: false },
+  },
+];
+
 function createInitialState() {
   return {
     biliAuth: {
@@ -43,9 +68,18 @@ function createInitialState() {
       isBiliReal: false,
     },
     followedMaowu: false,
+    authorRelation: normalizeAuthorRelation({
+      isFollowing: true,
+      followDays: 210,
+      hasFanMedal: true,
+      fanMedalName: '猫巫',
+      fanMedalLevel: 6,
+      isFanMedalActive: true,
+      isCharging: false,
+      viaSdk: false,
+    }),
+    demoPresetIdx: 2,
     draftTags: createDefaultDraftTags(),
-    draftDestinyRoll: 34,
-    rerollsLeft: 3,
     myCard: null,
     importedCards: {},
     collection: {},
@@ -78,6 +112,7 @@ export class MillionFansStore {
         ...base,
         ...parsed,
         biliAuth: { ...base.biliAuth, ...(parsed.biliAuth || {}) },
+        authorRelation: normalizeAuthorRelation(parsed.authorRelation || base.authorRelation),
         draftTags: { ...base.draftTags, ...(parsed.draftTags || {}) },
         myCard: parsed.myCard ? hydrateFanCardFields(parsed.myCard) : null,
         importedCards: parsed.importedCards || {},
@@ -169,9 +204,36 @@ export class MillionFansStore {
     this._emit();
   }
 
-  setFollowedMaowu(flag = true) {
+  setFollowedMaowu(flag = true, relation = null) {
     this.state.followedMaowu = Boolean(flag);
+    if (relation) {
+      this.state.authorRelation = normalizeAuthorRelation(relation);
+    }
     this._emit();
+  }
+
+  async refreshBiliRelationAsync() {
+    const res = await verifyAndFollowMaowu(this.state.authorRelation);
+    if (res?.verified && res.relation) {
+      this.state.followedMaowu = true;
+      this.state.authorRelation = normalizeAuthorRelation(res.relation);
+      this._emit();
+    }
+    return res;
+  }
+
+  cycleDemoRelationPreset() {
+    const nextIdx = ((this.state.demoPresetIdx ?? 2) + 1) % DEMO_RELATION_PRESETS.length;
+    const preset = DEMO_RELATION_PRESETS[nextIdx];
+    this.state.demoPresetIdx = nextIdx;
+    this.state.authorRelation = normalizeAuthorRelation(preset.relation);
+    this._emit();
+    const evalRes = evaluateFanCardRarity(
+      this.state.draftTags,
+      this.state.authorRelation,
+      this.state.myCard?.likes || 1
+    );
+    return { presetLabel: preset.label, evalRes };
   }
 
   toggleDraftTag(dimKey, optionVal, multi = false, maxSelect = 1) {
@@ -192,21 +254,11 @@ export class MillionFansStore {
     this._emit();
   }
 
-  rerollDraftDestiny() {
-    if ((this.state.rerollsLeft ?? 0) <= 0) return null;
-    this.state.rerollsLeft -= 1;
-    // Generous upward bias on rerolls so fans feel great!
-    const roll = 22 + Math.floor(Math.pow(Math.random(), 0.62) * 31);
-    this.state.draftDestinyRoll = Math.max(this.state.draftDestinyRoll || 0, roll);
-    this._emit();
-    return evaluateFanCardRarity(this.state.draftTags, this.state.draftDestinyRoll, this.state.myCard?.likes || 1);
-  }
-
   getDraftPreviewCard() {
     const auth = this.state.biliAuth;
     const myLikes = this.state.myCard?.likes || 1;
-    const evalRes = evaluateFanCardRarity(this.state.draftTags, this.state.draftDestinyRoll, myLikes);
-    const id = this.state.myCard?.id || 'MW-1024';
+    const evalRes = evaluateFanCardRarity(this.state.draftTags, this.state.authorRelation, myLikes);
+    const id = this.state.myCard?.id || 'MW-01001';
     return {
       card: hydrateFanCardFields({
         id,
@@ -215,6 +267,8 @@ export class MillionFansStore {
         avatarEmoji: auth.avatarEmoji || '🐱',
         rarity: evalRes.rarity,
         synergyTitle: evalRes.synergyTitle,
+        fanRelation: evalRes.relation,
+        honorSummary: evalRes.honorSummary,
         likes: myLikes,
         tags: { ...this.state.draftTags },
         isMine: true,
@@ -265,7 +319,7 @@ export class MillionFansStore {
     for (const c of SEED_FAN_CARDS) {
       const extra = this.state.extraPoolLikes[c.id] || 0;
       const totalLikes = (c.likes || 1) + extra;
-      const evolved = evaluateFanCardRarity(c.tags, 35, totalLikes);
+      const evolved = evaluateFanCardRarity(c.tags, c.fanRelation, totalLikes);
       const bestRarity =
         RARITY_ORDER.indexOf(evolved.rarity) > RARITY_ORDER.indexOf(c.rarity)
           ? evolved.rarity

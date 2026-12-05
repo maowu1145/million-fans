@@ -242,8 +242,11 @@ export async function generateFanCardPosterBlob(card, shareUrl = TOY_SHARE_URL) 
   ctx.fillText(card.nickname || '猫巫同好', W / 2, inY + heroH + 20);
 
   ctx.fillStyle = '#db2777';
-  ctx.font = `700 21px ${font}`;
-  ctx.fillText(`✦ ${card.fanBadge || '百万前见证者'}  ·  ${card.synergyTitle || '猫巫星海旅人'} ✦`, W / 2, inY + heroH + 66);
+  ctx.font = `700 20px ${font}`;
+  const honorLine = card.honorSummary
+    ? `${card.honorSummary}  ·  ${card.synergyTitle || '猫巫星海旅人'}`
+    : `✦ ${card.fanBadge || '百万前见证者'}  ·  ${card.synergyTitle || '猫巫星海旅人'} ✦`;
+  ctx.fillText(honorLine, W / 2, inY + heroH + 66);
 
   // Tag Pills Flow Layout
   const chips = card.chipList || [];

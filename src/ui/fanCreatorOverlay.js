@@ -171,14 +171,14 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
           </div>
         </div>
 
-        <h2 class="wiz-step-title">确认关注 @猫巫</h2>
+        <h2 class="wiz-step-title">核验粉丝羁绊与卡片定级</h2>
         <p class="wiz-hero-desc">
-          为了守护百万粉卡池的纯粹，<br />
-          验证已关注猫巫后，就可以一步步挑选你的卡片标签啦！
+          系统将同步你的 <b>关注时长 · 粉丝勋章与等级 · 包月充电状态</b> 来综合评定你的专属卡片等级（N ～ UR）！<br />
+          <span style="font-size:11.5px;color:#db2777;font-weight:700">✦ 包月充电 + 粉丝勋章 + 关注满1年 直达传说 UR ✦</span>
         </p>
 
         <button type="button" class="wiz-primary-btn" id="btn-wiz-follow">
-          ${followed ? '已验证关注 · 开始挑选标签 ▸' : '验证已关注 @猫巫 · 下一步 ▸'}
+          ${followed ? '已核验粉丝羁绊 · 开始挑选标签 ▸' : '核验关注与粉丝牌状态 · 下一步 ▸'}
         </button>
         <button type="button" class="wiz-reroll-pill hidden" id="btn-wiz-jump-space" style="margin-top:4px">
           ➕ 还没关注？点击前往 @猫巫 主页关注
@@ -215,9 +215,15 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
     stageEl.querySelector('#btn-wiz-follow')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
-      btn.textContent = '正在核验关注状态…';
+      btn.textContent = '正在核验关注与粉丝勋章…';
       sfx.playTap();
-      const rel = await verifyAndFollowMaowu();
+      const rel = await verifyAndFollowMaowu(store.state.authorRelation);
+      if (rel?.needLogin) {
+        btn.disabled = false;
+        btn.textContent = '请先登录B站后点击重试 ▸';
+        onToast?.('🔒 请先在哔哩哔哩登录账号后再核验粉丝关系哦！');
+        return;
+      }
       if (!rel?.verified && rel?.needFollowJump) {
         btn.disabled = false;
         btn.textContent = '我已关注 · 点击重新验证 ▸';
@@ -225,8 +231,10 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
         onToast?.('✨ 检测到还未关注 @猫巫，请先点下方按钮去主页关注后再验证哦！');
         return;
       }
-      store.setFollowedMaowu(true);
-      sfx.playOrbBurst('SR', 2);
+      store.setFollowedMaowu(true, rel?.relation || null);
+      const { evalRes } = store.getDraftPreviewCard();
+      sfx.playOrbBurst(evalRes.rarity === 'UR' || evalRes.rarity === 'SSR' ? evalRes.rarity : 'SR', 2);
+      onToast?.(`✦ 羁绊核验通过（${evalRes.honorSummary}）· 初始定级 ${evalRes.rarity}！`);
       goToStep(2);
     });
   }
@@ -321,21 +329,28 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
   function renderRevealStep() {
     const { card, evalRes } = store.getDraftPreviewCard();
     const r = RARITIES[card.rarity] || RARITIES.R;
-    const rerolls = store.state.rerollsLeft ?? 0;
     const isEditMode = store.hasSubmittedCard();
+    const isLocalDemo = !store.state.biliAuth.isBiliReal && !store.state.authorRelation?.viaSdk;
 
     stageEl.innerHTML = `
       <div class="wiz-reveal-wrap wiz-anim-in">
         <div class="wiz-reveal-head">
-          <span class="wiz-reveal-badge" style="color:${r.color}">✦ 专属卡片已生成 · ${r.key} ${r.label} ✦</span>
+          <span class="wiz-reveal-badge" style="color:${r.color}">✦ 羁绊评定：${r.key} · ${r.label} ✦</span>
+          <div class="wiz-bond-summary">${evalRes.honorSummary}</div>
         </div>
 
         <div class="wiz-reveal-card-slot" id="wiz-reveal-card-slot"></div>
 
         <div class="wiz-reveal-actions">
-          <button type="button" class="wiz-reroll-pill" id="btn-wiz-reroll" ${rerolls <= 0 ? 'disabled' : ''}>
-            🎲 ${rerolls > 0 ? `免费重铸星运等级（剩余 ${rerolls} 次）` : '今日重铸次数已用完'}
-          </button>
+          ${
+            isLocalDemo
+              ? `<button type="button" class="wiz-reroll-pill" id="btn-wiz-demo-tier">
+                   🧪 本地预览测试：切换模拟粉丝资历（当前 ${r.key}）
+                 </button>`
+              : `<button type="button" class="wiz-reroll-pill" id="btn-wiz-resync-rel">
+                   🔄 刚佩戴粉丝牌或充电？点击重新同步等级
+                 </button>`
+          }
           <button type="button" class="wiz-primary-btn is-glow" id="btn-wiz-submit">
             ${isEditMode ? '✨ 保存卡片修改 · 返回星海抽卡 ▸' : '✨ 投入百万卡池 · 开启抽卡 ▸'}
           </button>
@@ -348,11 +363,22 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
       cardSlot.appendChild(buildCardEl(card, { isNew: false }));
     }
 
-    stageEl.querySelector('#btn-wiz-reroll')?.addEventListener('click', () => {
-      const res = store.rerollDraftDestiny();
-      if (!res) return;
-      sfx.playOrbBurst(res.rarity === 'UR' || res.rarity === 'SSR' ? res.rarity : 'SR', 2);
-      onToast?.(`🎲 星运重铸完成！当前评定：${res.rarity} · ${RARITIES[res.rarity]?.label}`);
+    stageEl.querySelector('#btn-wiz-demo-tier')?.addEventListener('click', () => {
+      const { presetLabel, evalRes: nextEval } = store.cycleDemoRelationPreset();
+      sfx.playOrbBurst(nextEval.rarity === 'UR' || nextEval.rarity === 'SSR' ? nextEval.rarity : 'SR', 2);
+      onToast?.(`🧪 已切换预览：${presetLabel}`);
+      renderRevealStep();
+    });
+
+    stageEl.querySelector('#btn-wiz-resync-rel')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '正在同步最新粉丝勋章与充电状态…';
+      sfx.playTap();
+      await store.refreshBiliRelationAsync();
+      const { evalRes: nextEval } = store.getDraftPreviewCard();
+      sfx.playOrbBurst(nextEval.rarity === 'UR' || nextEval.rarity === 'SSR' ? nextEval.rarity : 'SR', 2);
+      onToast?.(`✨ 已更新最新羁绊状态：${nextEval.honorSummary} → ${nextEval.rarity}`);
       renderRevealStep();
     });
 

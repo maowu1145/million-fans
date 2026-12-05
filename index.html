@@ -22,6 +22,10 @@
           !host;
         if (isToy) {
           document.documentElement.classList.add('is-toy-host');
+          var s = document.createElement('script');
+          s.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
+          s.async = true;
+          document.head.appendChild(s);
         }
       })();
     </script>
@@ -202,8 +206,8 @@
             <div class="onboarding-item">
               <div class="onboarding-badge">2</div>
               <div class="onboarding-text">
-                <div class="onboarding-item-title">N ～ UR 四维公平评定与进化</div>
-                <div class="onboarding-item-desc">① 填满6类标签直接保底 R 卡；② 凑齐特定爱好解锁隐藏羁绊加成；③ 免费 3 次重铸星运冲击 SSR/UR；④ 入池后被同好右滑「有缘贴贴」达到共鸣值还会自动升阶！</div>
+                <div class="onboarding-item-title">N ～ UR 真实羁绊四维评定</div>
+                <div class="onboarding-item-desc">系统根据你的 <b>关注猫巫时长、是否持有粉丝勋章、粉丝牌等级、是否包月充电</b> 四维综合定级！其中<b>「包月充电 + 粉丝勋章 + 关注满1年」</b>直达最高阶 <b>UR 传说卡</b>；卡片入池后获同好高共鸣也可晋升！</div>
               </div>
             </div>
             <div class="onboarding-item">

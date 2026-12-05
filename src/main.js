@@ -250,6 +250,8 @@ function buildArtCard(card, { isNew = false } = {}) {
   const resonanceHtml =
     resonanceMatches && resonanceMatches.length > 0
       ? `<div class="fan-resonance-pill">⚡ 缘分同频：${resonanceMatches.slice(0, 2).join(' · ')}</div>`
+      : card.honorSummary
+      ? `<div class="fan-resonance-pill is-honor-pill">${card.honorSummary}</div>`
       : card.isMine
       ? `<div class="fan-resonance-pill">🪪 我的专属百万粉档案卡</div>`
       : '';
@@ -671,7 +673,7 @@ function renderAlbumActiveCardDetail() {
             <span class="album-detail-pill">♥ 共鸣 ${card.likes || 1}</span>
             <button type="button" class="detail-copy-code-btn" id="btn-album-copy-code">#${shareCode} · 复制</button>
           </div>
-          <div class="album-detail-index">第 ${galleryIndex + 1} / ${galleryItems.length} 位同好 · ${card.fanBadge} · ${card.synergyTitle}</div>
+          <div class="album-detail-index">第 ${galleryIndex + 1} / ${galleryItems.length} 位同好 · ${card.honorSummary || card.fanBadge} · ${card.synergyTitle}</div>
         </div>
       </div>
       <h3 class="album-detail-title">${card.nickname}</h3>
@@ -732,6 +734,14 @@ function openTriviaDetail(card) {
       </div>
     </div>
     <h3 class="trivia-detail-title">${card.nickname} · <small style="color:#7c3aed">${card.synergyTitle}</small></h3>
+    ${
+      card.honorSummary
+        ? `<div class="trivia-detail-section" style="margin-bottom:8px">
+             <div class="trivia-detail-label">猫巫粉丝羁绊认证</div>
+             <p class="trivia-detail-fact" style="color:#be185d;font-weight:800">${card.honorSummary}</p>
+           </div>`
+        : ''
+    }
     <div class="trivia-detail-section">
       <div class="trivia-detail-label">全部属性与兴趣标签</div>
       <p class="trivia-detail-fact">${(card.chipList || []).join('  ·  ')}</p>

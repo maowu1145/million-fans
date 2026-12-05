@@ -1,4 +1,8 @@
-import { PRESET_AVATAR_EMOJIS, hydrateFanCardFields } from '../data/fanTagsAndPool.js';
+import {
+  PRESET_AVATAR_EMOJIS,
+  hydrateFanCardFields,
+  normalizeAuthorRelation,
+} from '../data/fanTagsAndPool.js';
 
 export const CLOUD_API_BASE = 'https://api.mowulemm.com/v1/million-fans';
 export const MAOWU_BILI_MID = '89109687';
@@ -50,16 +54,42 @@ function isInToyIframe() {
   }
 }
 
+let rpcHandshakeDone = false;
+function ensureToyRpcHandshake() {
+  if (rpcHandshakeDone || !isInToyIframe()) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onHello);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onHello = (e) => {
+      if (e.source === window.parent && e.data?.ns === 'toy-sdk-rpc' && e.data?.type === 'hello') {
+        rpcHandshakeDone = true;
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, 600);
+    window.addEventListener('message', onHello);
+    try {
+      window.parent.postMessage({ ns: 'toy-sdk-rpc', type: 'ready' }, '*');
+    } catch {
+      finish();
+    }
+  });
+}
+
 /**
  * Sends a request over Bilibili Toy's official `toy-sdk-rpc` postMessage protocol.
  * Longer default timeout (15s) allows the user time to click "接受" on Bilibili's consent sheet!
  */
-function requestToyRpc(payload, timeoutMs = 15000) {
+async function requestToyRpc(payload, timeoutMs = 15000) {
+  if (!isInToyIframe()) return null;
+  await ensureToyRpcHandshake();
   return new Promise((resolve) => {
-    if (!isInToyIframe()) {
-      resolve(null);
-      return;
-    }
     const reqId = `mf_rpc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     let done = false;
     const finish = (val) => {
@@ -150,34 +180,54 @@ export async function requestBiliProfileAuth(existingCustomNick = '') {
 }
 
 /**
- * Step 2: Check whether user follows UP主 @猫巫 (`mid: 89109687`) via `authorRelation`.
- * If inside Bilibili App and NOT yet following, returns `{ verified: false, needFollowJump: true }`
- * so the UI can jump straight to 猫巫's Bilibili Space!
+ * Step 2: Check whether user follows UP主 @猫巫 (`mid: 89109687`) and read full `AuthorRelation`
+ * (`isFollowing`, `isAuthor`, `isOldFan`, `followTime`, `hasFanMedal`, `fanMedalName`,
+ * `fanMedalLevel`, `isFanMedalActive`, `isCharging`) via official `toy.getAuthorRelation()`.
  */
-export async function verifyAndFollowMaowu() {
+export async function verifyAndFollowMaowu(fallbackDemoRelation = null) {
   const sdk = typeof window !== 'undefined' ? window.toy : null;
 
   const parseRelation = (raw) => {
     if (!raw || typeof raw !== 'object') return null;
-    const top = raw.data && typeof raw.data === 'object' ? raw.data : raw;
+    const top = raw.data && typeof raw.data === 'object' && typeof raw.status !== 'string' ? raw.data : raw;
     if (top.status === 'unsupported' || top.status === 'unavailable') {
       return { supported: false };
     }
+    if (top.status === 'unauthorized') {
+      return { supported: true, unauthorized: true };
+    }
     const d = top.data && typeof top.data === 'object' ? top.data : top;
     if (
+      typeof d.isFollowing === 'boolean' ||
+      typeof d.isAuthor === 'boolean' ||
       typeof d.following === 'boolean' ||
       typeof d.isFollowed === 'boolean' ||
       typeof d.followed === 'boolean' ||
       typeof d.attribute === 'number'
     ) {
+      const isAuthor = Boolean(d.isAuthor === true);
       const isFollowing = Boolean(
-        d.following === true ||
+        isAuthor ||
+          d.isFollowing === true ||
+          d.following === true ||
           d.isFollowed === true ||
           d.followed === true ||
           d.attribute === 2 ||
           d.attribute === 6
       );
-      return { supported: true, following: isFollowing };
+      const relation = normalizeAuthorRelation({
+        isFollowing,
+        isAuthor,
+        isOldFan: Boolean(d.isOldFan),
+        followTime: typeof d.followTime === 'number' ? d.followTime : Number(d.mtime) || 0,
+        hasFanMedal: Boolean(d.hasFanMedal),
+        fanMedalName: d.fanMedalName || '',
+        fanMedalLevel: Number(d.fanMedalLevel) || 0,
+        isFanMedalActive: Boolean(d.isFanMedalActive),
+        isCharging: Boolean(d.isCharging),
+        viaSdk: true,
+      });
+      return { supported: true, following: isFollowing, relation };
     }
     return null;
   };
@@ -186,13 +236,18 @@ export async function verifyAndFollowMaowu() {
     try {
       const res = await Promise.resolve(sdk.getAuthorRelation());
       const parsed = parseRelation(res);
+      if (parsed?.unauthorized) {
+        return { verified: false, needLogin: true };
+      }
       if (parsed?.supported) {
         return parsed.following
-          ? { verified: true, viaSdk: true }
-          : { verified: false, needFollowJump: true };
+          ? { verified: true, viaSdk: true, relation: parsed.relation }
+          : { verified: false, needFollowJump: true, relation: parsed.relation };
       }
-    } catch {
-      // fallback below
+    } catch (err) {
+      if (err?.type === 'not_logged_in') {
+        return { verified: false, needLogin: true };
+      }
     }
   }
 
@@ -200,16 +255,32 @@ export async function verifyAndFollowMaowu() {
     const rpcEnvelope = await requestToyRpc({ kind: 'authorRelation' }, 12000);
     if (rpcEnvelope?.payload?.ok && rpcEnvelope.payload.data) {
       const parsed = parseRelation(rpcEnvelope.payload.data);
+      if (parsed?.unauthorized) {
+        return { verified: false, needLogin: true };
+      }
       if (parsed?.supported) {
         return parsed.following
-          ? { verified: true, viaSdk: true }
-          : { verified: false, needFollowJump: true };
+          ? { verified: true, viaSdk: true, relation: parsed.relation }
+          : { verified: false, needFollowJump: true, relation: parsed.relation };
       }
     }
   }
 
-  // Outside Bilibili App (e.g. PC web / localhost Demo where authorRelation is unsupported)
-  return { verified: true, viaSdk: false };
+  // Outside Bilibili App/Web Toy (e.g. localhost preview)
+  const demoRel = normalizeAuthorRelation(
+    fallbackDemoRelation || {
+      isFollowing: true,
+      isOldFan: false,
+      followDays: 210,
+      hasFanMedal: true,
+      fanMedalName: '猫巫',
+      fanMedalLevel: 6,
+      isFanMedalActive: true,
+      isCharging: false,
+      viaSdk: false,
+    }
+  );
+  return { verified: true, viaSdk: false, relation: demoRel };
 }
 
 /**
@@ -262,6 +333,7 @@ export async function cloudUpsertMyCard(cardPayload) {
       avatarEmoji: cardPayload.avatarEmoji || '🐱',
       rarity: cardPayload.rarity || 'R',
       synergyTitle: cardPayload.synergyTitle || '猫巫星海旅人',
+      fanRelation: cardPayload.fanRelation || null,
       tags: cardPayload.tags || {},
     }),
   });
@@ -324,6 +396,7 @@ export function encodePortableFanToken(card) {
       e: card.avatarEmoji || '🐱',
       r: card.rarity || 'SR',
       s: card.synergyTitle || '猫巫星海旅人',
+      h: card.honorSummary || '',
       l: card.likes || 1,
       t: card.tags || {},
     };
@@ -354,6 +427,7 @@ export function decodePortableFanToken(rawText) {
       avatarEmoji: p.e || '🐱',
       rarity: p.r || 'SR',
       synergyTitle: p.s || '猫巫星海旅人',
+      honorSummary: p.h || '',
       likes: Number(p.l) || 1,
       tags: p.t,
       isImported: true,

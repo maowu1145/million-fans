@@ -146,13 +146,91 @@ export function inferCategoryFromTags(tags = {}) {
 }
 
 /**
- * 4-Factor Fair & Celebratory Rarity Evaluation System:
- * 1. Completeness Score (0–40 pts): Filling more tag dimensions raises floor (full profile guarantees >= R!)
- * 2. Synergy & Fan Badge Bonus (0–18 pts): Unlocking fun tag combos + fan badge
- * 3. Destiny Star Roll (0–52 pts): Exciting gacha luck roll (players get 3 free rerolls when crafting!)
- * 4. Social Resonance Evolution: Cards automatically evolve upward in the pool as other fans like/collect them!
+ * Normalizes `toy.getAuthorRelation()` data into a clean, safe structure.
  */
-export function evaluateFanCardRarity(tags = {}, destinyRoll = null, resonanceLikes = 0) {
+export function normalizeAuthorRelation(raw = null) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const nowSec = Math.floor(Date.now() / 1000);
+  let followDays = 0;
+
+  if (typeof src.followDays === 'number' && Number.isFinite(src.followDays) && src.followDays >= 0) {
+    followDays = Math.min(7500, Math.floor(src.followDays));
+  } else if (typeof src.followTime === 'number' && Number.isFinite(src.followTime) && src.followTime > 0) {
+    const tsSec = src.followTime > 1e11 ? Math.floor(src.followTime / 1000) : Math.floor(src.followTime);
+    if (tsSec > 1200000000 && tsSec <= nowSec + 86400) {
+      followDays = Math.min(7500, Math.max(0, Math.floor((nowSec - tsSec) / 86400)));
+    }
+  }
+
+  const isOldFan = Boolean(src.isOldFan);
+  if (isOldFan && followDays === 0 && !src.followTime) {
+    followDays = 365;
+  }
+
+  const hasFanMedal = Boolean(src.hasFanMedal || (Number(src.fanMedalLevel) || 0) > 0);
+  const fanMedalLevel = hasFanMedal
+    ? Math.max(1, Math.min(40, Math.floor(Number(src.fanMedalLevel) || 1)))
+    : 0;
+  const fanMedalName = hasFanMedal
+    ? String(src.fanMedalName || '猫巫').replace(/[\x00-\x1f<>\"'`]/g, '').trim().slice(0, 12) || '猫巫'
+    : '';
+
+  return {
+    isFollowing: Boolean(src.isFollowing ?? true),
+    isAuthor: Boolean(src.isAuthor),
+    isOldFan,
+    followTime: typeof src.followTime === 'number' && src.followTime > 0 ? Math.floor(src.followTime) : 0,
+    followDays,
+    hasFanMedal,
+    fanMedalName,
+    fanMedalLevel,
+    isFanMedalActive: hasFanMedal ? Boolean(src.isFanMedalActive ?? true) : false,
+    isCharging: Boolean(src.isCharging),
+    viaSdk: Boolean(src.viaSdk),
+  };
+}
+
+/**
+ * Formats a concise, celebratory credential line for the card face & detail panel.
+ */
+export function formatRelationHonorText(rawRel = null) {
+  const rel = normalizeAuthorRelation(rawRel);
+  if (rel.isAuthor) return '👑 猫巫本尊 · 星海创世主理人';
+
+  const parts = [];
+  if (rel.isCharging) parts.push('⚡包月充电');
+  if (rel.hasFanMedal) {
+    parts.push(`🏅${rel.fanMedalName || '粉丝牌'} Lv.${rel.fanMedalLevel}`);
+  }
+  if (rel.followDays >= 730) {
+    const yrs = (rel.followDays / 365).toFixed(1).replace(/\.0$/, '');
+    parts.push(`⏳陪伴 ${yrs}年(${rel.followDays}天)`);
+  } else if (rel.followDays >= 365 || rel.isOldFan) {
+    parts.push(`⏳老粉 ${Math.max(365, rel.followDays)}天`);
+  } else if (rel.followDays >= 1) {
+    parts.push(`⏳已关注 ${rel.followDays}天`);
+  } else {
+    parts.push('🌱新晋星海同好');
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * 4-Dimension Real Bilibili Fan Bond Rarity System:
+ * Combines:
+ *   1. Follow Duration (`followDays` / `isOldFan`): 6 – 40 pts
+ *   2. Fan Medal Ownership & Active Light (`hasFanMedal` / `isFanMedalActive`): 0 – 15 pts
+ *   3. Fan Medal Level (`fanMedalLevel` Lv.1–40): 0 – 25 pts
+ *   4. Monthly Charging (`isCharging`): 0 or 32 pts
+ *   (+ subtle 0–4 pt tag synergy tie-breaker & community resonance evolution)
+ *
+ * Explicit Guaranteed UR Rule:
+ *   `isCharging && hasFanMedal && followDays >= 365` (or `isOldFan`) => Guaranteed UR!
+ *   `isAuthor === true` (猫巫本人) => Guaranteed UR!
+ */
+export function evaluateFanCardRarity(tags = {}, rawRelation = null, resonanceLikes = 0) {
+  const rel = normalizeAuthorRelation(rawRelation);
+
   let filledDims = 0;
   if (tags.gender) filledDims++;
   if (tags.age) filledDims++;
@@ -163,10 +241,6 @@ export function evaluateFanCardRarity(tags = {}, destinyRoll = null, resonanceLi
   if (tags.fanBadge) filledDims++;
   if (tags.motto) filledDims++;
 
-  // 1. Completeness: up to 40 pts (+ extra 4 pts if >= 3 hobbies chosen)
-  const completenessPts = filledDims * 5 + ((tags.hobbies?.length || 0) >= 3 ? 4 : 0);
-
-  // 2. Hidden Synergy Combo
   let matchedSynergy = null;
   for (const syn of TAG_SYNERGIES) {
     if (syn.check(tags)) {
@@ -174,31 +248,72 @@ export function evaluateFanCardRarity(tags = {}, destinyRoll = null, resonanceLi
       break;
     }
   }
-  const synergyPts = matchedSynergy ? matchedSynergy.bonus : 4;
 
-  // 3. Destiny Roll (0..52)
-  const rollPts =
-    typeof destinyRoll === 'number'
-      ? destinyRoll
-      : Math.floor(Math.pow(Math.random(), 0.78) * 53);
+  // 1. Follow Duration Score (6 .. 42 pts)
+  let durationPts = 6;
+  const days = rel.followDays;
+  if (days >= 730) durationPts = 42;
+  else if (days >= 365 || rel.isOldFan) durationPts = 38;
+  else if (days >= 180) durationPts = 30;
+  else if (days >= 90) durationPts = 24;
+  else if (days >= 30) durationPts = 18;
+  else if (days >= 7) durationPts = 12;
 
-  // 4. Social Resonance Bonus from likes received in pool
-  const socialPts = Math.min(30, Math.floor((resonanceLikes || 0) * 0.8));
+  // 2. Fan Medal Ownership & Active Status (0 .. 15 pts)
+  let medalBasePts = 0;
+  if (rel.hasFanMedal) {
+    medalBasePts = 12 + (rel.isFanMedalActive ? 3 : 0);
+  }
 
-  const totalScore = completenessPts + synergyPts + rollPts + socialPts;
+  // 3. Fan Medal Level Score (0 .. 25 pts)
+  let medalLevelPts = 0;
+  if (rel.hasFanMedal) {
+    const lv = rel.fanMedalLevel;
+    if (lv >= 20) medalLevelPts = 25;
+    else if (lv >= 13) medalLevelPts = 20;
+    else if (lv >= 9) medalLevelPts = 15;
+    else if (lv >= 5) medalLevelPts = 10;
+    else if (lv >= 1) medalLevelPts = 5;
+  }
+
+  // 4. Monthly Charging Score (0 or 32 pts)
+  const chargePts = rel.isCharging ? 32 : 0;
+
+  // Subtle tag synergy bonus (0 .. 4 pts) — rewards thoughtful profile tags without bypassing loyalty tiers
+  const tagTieBreaker = (matchedSynergy ? 2 : 0) + (filledDims >= 8 ? 2 : 0);
+
+  const bondScore = durationPts + medalBasePts + medalLevelPts + chargePts + tagTieBreaker;
+
+  // Hard UR Rule requested by @猫巫: Charging + Fan Medal + Follow >= 1 Year (365 days) => UR!
+  const hitGoldenUrCombo =
+    rel.isAuthor || (rel.isCharging && rel.hasFanMedal && (days >= 365 || rel.isOldFan));
 
   let rarity = 'N';
-  if (totalScore >= 96 || resonanceLikes >= 80) rarity = 'UR';
-  else if (totalScore >= 82 || resonanceLikes >= 38) rarity = 'SSR';
-  else if (totalScore >= 66 || resonanceLikes >= 16) rarity = 'SR';
-  else if (totalScore >= 44 || filledDims >= 6 || resonanceLikes >= 5) rarity = 'R';
+  if (hitGoldenUrCombo || bondScore >= 88 || resonanceLikes >= 80) {
+    rarity = 'UR';
+  } else if (bondScore >= 62 || resonanceLikes >= 38) {
+    rarity = 'SSR';
+  } else if (bondScore >= 38 || resonanceLikes >= 16) {
+    rarity = 'SR';
+  } else if (bondScore >= 18 || resonanceLikes >= 5) {
+    rarity = 'R';
+  }
 
   return {
     rarity,
-    totalScore,
+    totalScore: bondScore,
+    durationPts,
+    medalPts: medalBasePts + medalLevelPts,
+    chargePts,
+    hitGoldenUrCombo,
     completenessPct: Math.min(100, Math.round((filledDims / 8) * 100)),
-    synergyTitle: matchedSynergy ? matchedSynergy.title : '猫巫星海旅人',
-    rollPts,
+    synergyTitle: rel.isAuthor
+      ? '猫巫星海之主'
+      : matchedSynergy
+      ? matchedSynergy.title
+      : '猫巫星海旅人',
+    honorSummary: formatRelationHonorText(rel),
+    relation: rel,
   };
 }
 
@@ -249,8 +364,13 @@ export function hydrateFanCardFields(rawCard) {
     ...(tags.hobbies || []),
   ].filter(Boolean);
 
+  const fanRelation = rawCard.fanRelation ? normalizeAuthorRelation(rawCard.fanRelation) : null;
+  const honorSummary = rawCard.honorSummary || (fanRelation ? formatRelationHonorText(fanRelation) : '');
+
   return {
     ...rawCard,
+    fanRelation,
+    honorSummary,
     category: rawCard.category || inferCategoryFromTags(tags),
     icon: rawCard.avatarEmoji || '🐱',
     title: rawCard.nickname || '星海同好',
@@ -304,17 +424,99 @@ const SEED_PROFILES = [
   ['天选猫巫野生粉头', '👑', 'UR', 132, '广东', '狮子座', '00后冲浪主力', '猫巫挂件 🐾', ['ENFP 快乐修勾', '社交悍匪e人'], ['二次元浓度超标', '吸猫体质', '熬夜冠军', '奶茶咖啡续命'], '期期一键三连', '只要你也喜欢猫巫，我们就是异父异母的亲友！'],
 ];
 
+function buildSeedRelationByRarity(rarity, idx) {
+  if (rarity === 'UR') {
+    return {
+      isFollowing: true,
+      isOldFan: true,
+      followDays: 420 + (idx % 5) * 135,
+      hasFanMedal: true,
+      fanMedalName: '猫巫',
+      fanMedalLevel: 12 + (idx % 10),
+      isFanMedalActive: true,
+      isCharging: true,
+    };
+  }
+  if (rarity === 'SSR') {
+    return idx % 2 === 0
+      ? {
+          isFollowing: true,
+          isOldFan: true,
+          followDays: 390 + (idx % 6) * 65,
+          hasFanMedal: true,
+          fanMedalName: '猫巫',
+          fanMedalLevel: 9 + (idx % 7),
+          isFanMedalActive: true,
+          isCharging: false,
+        }
+      : {
+          isFollowing: true,
+          isOldFan: false,
+          followDays: 120 + (idx % 4) * 35,
+          hasFanMedal: true,
+          fanMedalName: '猫巫',
+          fanMedalLevel: 5 + (idx % 5),
+          isFanMedalActive: true,
+          isCharging: true,
+        };
+  }
+  if (rarity === 'SR') {
+    return idx % 2 === 0
+      ? {
+          isFollowing: true,
+          isOldFan: true,
+          followDays: 380 + (idx % 7) * 50,
+          hasFanMedal: false,
+          fanMedalLevel: 0,
+          isCharging: false,
+        }
+      : {
+          isFollowing: true,
+          isOldFan: false,
+          followDays: 195 + (idx % 5) * 28,
+          hasFanMedal: true,
+          fanMedalName: '猫巫',
+          fanMedalLevel: 4 + (idx % 5),
+          isFanMedalActive: true,
+          isCharging: false,
+        };
+  }
+  if (rarity === 'R') {
+    return {
+      isFollowing: true,
+      isOldFan: false,
+      followDays: 36 + (idx % 6) * 18,
+      hasFanMedal: idx % 3 === 0,
+      fanMedalName: idx % 3 === 0 ? '猫巫' : '',
+      fanMedalLevel: idx % 3 === 0 ? 2 : 0,
+      isFanMedalActive: idx % 3 === 0,
+      isCharging: false,
+    };
+  }
+  return {
+    isFollowing: true,
+    isOldFan: false,
+    followDays: 2 + (idx % 5) * 3,
+    hasFanMedal: false,
+    fanMedalLevel: 0,
+    isCharging: false,
+  };
+}
+
 export const SEED_FAN_CARDS = SEED_PROFILES.map((row, idx) => {
   const [nickname, avatarEmoji, rarity, likes, region, zodiac, age, gender, mbti, hobbies, fanBadge, motto] = row;
   const tags = { gender, age, region, zodiac, mbti, hobbies, fanBadge, motto };
-  const evalRes = evaluateFanCardRarity(tags, 35, likes);
+  const seedRel = buildSeedRelationByRarity(rarity, idx);
+  const evalRes = evaluateFanCardRarity(tags, seedRel, likes);
   return hydrateFanCardFields({
     id: `MW-${String(idx + 1).padStart(4, '0')}`,
     nickname,
     avatarUrl: null,
     avatarEmoji,
-    rarity: rarity || evalRes.rarity,
+    rarity: evalRes.rarity,
     synergyTitle: evalRes.synergyTitle,
+    fanRelation: evalRes.relation,
+    honorSummary: evalRes.honorSummary,
     likes,
     tags,
     isSeed: true,

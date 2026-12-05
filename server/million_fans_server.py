@@ -77,6 +77,7 @@ ALLOWED_MULTI_TAGS = {
 
 ALLOWED_SYNERGIES = {
     "猫巫星海旅人",
+    "猫巫星海之主",
     "赛博修仙宗师",
     "双倍毛茸茸守护者",
     "次元破壁梦想家",
@@ -119,6 +120,7 @@ def init_db() -> None:
                 rarity TEXT NOT NULL DEFAULT 'R',
                 synergy_title TEXT NOT NULL DEFAULT '猫巫星海旅人',
                 tags_json TEXT NOT NULL,
+                fan_relation_json TEXT NOT NULL DEFAULT '{}',
                 likes INTEGER NOT NULL DEFAULT 1,
                 drawn_count INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL,
@@ -138,6 +140,9 @@ def init_db() -> None:
         )
         db.execute("CREATE INDEX IF NOT EXISTS idx_fan_cards_likes ON fan_cards(likes DESC, seq ASC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_fan_cards_card_id ON fan_cards(card_id)")
+        cols = {r["name"] for r in db.execute("PRAGMA table_info(fan_cards)").fetchall()}
+        if "fan_relation_json" not in cols:
+            db.execute("ALTER TABLE fan_cards ADD COLUMN fan_relation_json TEXT NOT NULL DEFAULT '{}'")
 
 
 def sanitize_nickname(raw: object) -> str:
@@ -183,6 +188,126 @@ def sanitize_tags(raw_tags: object) -> dict:
     return out
 
 
+def sanitize_fan_relation(raw_rel: object, now_sec: int) -> dict:
+    src = raw_rel if isinstance(raw_rel, dict) else {}
+    follow_days = 0
+    raw_days = src.get("followDays")
+    raw_ft = src.get("followTime")
+    if isinstance(raw_days, (int, float)) and raw_days >= 0:
+        follow_days = min(7500, int(raw_days))
+    elif isinstance(raw_ft, (int, float)) and raw_ft > 0:
+        ts_sec = int(raw_ft // 1000) if raw_ft > 1e11 else int(raw_ft)
+        if 1200000000 < ts_sec <= now_sec + 86400:
+            follow_days = min(7500, max(0, (now_sec - ts_sec) // 86400))
+
+    is_old_fan = bool(src.get("isOldFan"))
+    if is_old_fan and follow_days == 0 and not raw_ft:
+        follow_days = 365
+
+    raw_lv = src.get("fanMedalLevel")
+    lv_num = int(raw_lv) if isinstance(raw_lv, (int, float)) else 0
+    has_medal = bool(src.get("hasFanMedal") or lv_num > 0)
+    medal_level = max(1, min(40, lv_num if lv_num > 0 else 1)) if has_medal else 0
+
+    medal_name = ""
+    if has_medal:
+        raw_mname = str(src.get("fanMedalName") or "猫巫")
+        medal_name = re.sub(r"[\x00-\x1f\x7f<>\"'`]", "", raw_mname).strip()[:12] or "猫巫"
+
+    return {
+        "isFollowing": True,
+        "isAuthor": bool(src.get("isAuthor")),
+        "isOldFan": is_old_fan,
+        "followDays": follow_days,
+        "hasFanMedal": has_medal,
+        "fanMedalName": medal_name,
+        "fanMedalLevel": medal_level,
+        "isFanMedalActive": bool(src.get("isFanMedalActive", True)) if has_medal else False,
+        "isCharging": bool(src.get("isCharging")),
+    }
+
+
+def format_relation_honor(rel: dict) -> str:
+    if rel.get("isAuthor"):
+        return "👑 猫巫本尊 · 星海创世主理人"
+    parts: list[str] = []
+    if rel.get("isCharging"):
+        parts.append("⚡包月充电")
+    if rel.get("hasFanMedal"):
+        parts.append(f"🏅{rel.get('fanMedalName') or '粉丝牌'} Lv.{rel.get('fanMedalLevel', 1)}")
+    days = int(rel.get("followDays") or 0)
+    if days >= 730:
+        yrs = f"{days / 365:.1f}".rstrip("0").rstrip(".")
+        parts.append(f"⏳陪伴 {yrs}年({days}天)")
+    elif days >= 365 or rel.get("isOldFan"):
+        parts.append(f"⏳老粉 {max(365, days)}天")
+    elif days >= 1:
+        parts.append(f"⏳已关注 {days}天")
+    else:
+        parts.append("🌱新晋星海同好")
+    return " · ".join(parts)
+
+
+def evaluate_relation_rarity(rel: dict, tags: dict, synergy: str, likes: int) -> str:
+    days = int(rel.get("followDays") or 0)
+    is_old = bool(rel.get("isOldFan"))
+    has_medal = bool(rel.get("hasFanMedal"))
+    medal_lv = int(rel.get("fanMedalLevel") or 0)
+    medal_active = bool(rel.get("isFanMedalActive"))
+    is_charging = bool(rel.get("isCharging"))
+    is_author = bool(rel.get("isAuthor"))
+
+    if is_author or (is_charging and has_medal and (days >= 365 or is_old)):
+        return "UR"
+
+    duration_pts = 6
+    if days >= 730:
+        duration_pts = 42
+    elif days >= 365 or is_old:
+        duration_pts = 38
+    elif days >= 180:
+        duration_pts = 30
+    elif days >= 90:
+        duration_pts = 24
+    elif days >= 30:
+        duration_pts = 18
+    elif days >= 7:
+        duration_pts = 12
+
+    medal_base_pts = (12 + (3 if medal_active else 0)) if has_medal else 0
+    medal_lv_pts = 0
+    if has_medal:
+        if medal_lv >= 20:
+            medal_lv_pts = 25
+        elif medal_lv >= 13:
+            medal_lv_pts = 20
+        elif medal_lv >= 9:
+            medal_lv_pts = 15
+        elif medal_lv >= 5:
+            medal_lv_pts = 10
+        elif medal_lv >= 1:
+            medal_lv_pts = 5
+
+    charge_pts = 32 if is_charging else 0
+    filled_dims = sum(
+        1 for k in ("gender", "age", "region", "zodiac", "fanBadge", "motto") if tags.get(k)
+    ) + sum(1 for k in ("mbti", "hobbies") if tags.get(k))
+    tie_pts = (2 if synergy != "猫巫星海旅人" else 0) + (2 if filled_dims >= 8 else 0)
+
+    bond_score = duration_pts + medal_base_pts + medal_lv_pts + charge_pts + tie_pts
+    base_r = "N"
+    if bond_score >= 88:
+        base_r = "UR"
+    elif bond_score >= 62:
+        base_r = "SSR"
+    elif bond_score >= 38:
+        base_r = "SR"
+    elif bond_score >= 18:
+        base_r = "R"
+
+    return evolved_rarity(base_r, likes)
+
+
 def evolved_rarity(base_rarity: str, likes: int) -> str:
     r = base_rarity if base_rarity in RARITY_ORDER else "R"
     like_tier = "N"
@@ -202,6 +327,11 @@ def row_to_card(row: sqlite3.Row, viewer_hash: str | None = None) -> dict:
         tags = json.loads(row["tags_json"])
     except Exception:
         tags = {}
+    try:
+        fan_rel = json.loads(row["fan_relation_json"] or "{}")
+    except Exception:
+        fan_rel = {}
+    honor_summary = format_relation_honor(fan_rel) if fan_rel else ""
     return {
         "id": row["card_id"],
         "nickname": row["nickname"],
@@ -209,6 +339,8 @@ def row_to_card(row: sqlite3.Row, viewer_hash: str | None = None) -> dict:
         "avatarEmoji": row["avatar_emoji"],
         "rarity": evolved_rarity(row["rarity"], row["likes"]),
         "synergyTitle": row["synergy_title"],
+        "fanRelation": fan_rel or None,
+        "honorSummary": honor_summary,
         "tags": tags,
         "likes": row["likes"],
         "drawnCount": row["drawn_count"],
@@ -395,6 +527,10 @@ class FanPoolHandler(BaseHTTPRequestHandler):
                 synergy = "猫巫星海旅人"
             tags = sanitize_tags(body.get("tags"))
             tags_json = json.dumps(tags, ensure_ascii=False, separators=(",", ":"))
+            raw_rel = body.get("fanRelation")
+            has_rel_payload = isinstance(raw_rel, dict) and len(raw_rel) > 0
+            fan_rel = sanitize_fan_relation(raw_rel, now) if has_rel_payload else {}
+            fan_rel_json = json.dumps(fan_rel, ensure_ascii=False, separators=(",", ":"))
 
             with get_db() as db:
                 existing = db.execute(
@@ -402,29 +538,36 @@ class FanPoolHandler(BaseHTTPRequestHandler):
                     (owner_hash,),
                 ).fetchone()
                 if existing:
-                    best_r = evolved_rarity(
-                        RARITY_ORDER[max(RARITY_ORDER.index(rarity), RARITY_ORDER.index(existing["rarity"]))],
-                        existing["likes"],
+                    cur_likes = existing["likes"]
+                    computed_r = (
+                        evaluate_relation_rarity(fan_rel, tags, synergy, cur_likes)
+                        if has_rel_payload
+                        else evolved_rarity(rarity, cur_likes)
                     )
                     db.execute(
                         """
                         UPDATE fan_cards
                         SET nickname = ?, avatar_url = ?, avatar_emoji = ?, rarity = ?,
-                            synergy_title = ?, tags_json = ?, updated_at = ?
+                            synergy_title = ?, tags_json = ?, fan_relation_json = ?, updated_at = ?
                         WHERE seq = ?
                         """,
-                        (nick, av_url, av_emoji, best_r, synergy, tags_json, now, existing["seq"]),
+                        (nick, av_url, av_emoji, computed_r, synergy, tags_json, fan_rel_json, now, existing["seq"]),
                     )
                     row = db.execute("SELECT * FROM fan_cards WHERE seq = ?", (existing["seq"],)).fetchone()
                 else:
+                    computed_r = (
+                        evaluate_relation_rarity(fan_rel, tags, synergy, 1)
+                        if has_rel_payload
+                        else rarity
+                    )
                     cur = db.execute(
                         """
                         INSERT INTO fan_cards (
                             card_id, owner_hash, nickname, avatar_url, avatar_emoji,
-                            rarity, synergy_title, tags_json, likes, drawn_count, created_at, updated_at
-                        ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+                            rarity, synergy_title, tags_json, fan_relation_json, likes, drawn_count, created_at, updated_at
+                        ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
                         """,
-                        (owner_hash, nick, av_url, av_emoji, rarity, synergy, tags_json, now, now),
+                        (owner_hash, nick, av_url, av_emoji, computed_r, synergy, tags_json, fan_rel_json, now, now),
                     )
                     seq = cur.lastrowid
                     # Real cloud cards start at MW-01001 so they never collide with local starter seeds MW-0001..MW-0036!
