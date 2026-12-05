@@ -1,332 +1,398 @@
 import { RARITIES } from '../data/packs.js';
 import { TAG_DIMENSIONS, formatFanShareCode } from '../data/fanTagsAndPool.js';
-import { createPixelIconDataUrl, renderCardSceneFrame } from './cardArt.js';
+import { createPixelIconDataUrl } from './cardArt.js';
 import { requestBiliProfileAuth, verifyAndFollowMaowu } from '../game/biliToyBridge.js';
 
-const CREATOR_TABS = [
-  { id: 'basic', label: '① 基础档案', dims: ['gender', 'age', 'region'] },
-  { id: 'astro', label: '② 星座性格', dims: ['zodiac', 'mbti'] },
-  { id: 'hobby', label: '③ 兴趣羁绊', dims: ['hobbies', 'fanBadge'] },
-  { id: 'motto', label: '④ 交友宣言', dims: ['motto'] },
-];
+const TAG_STEP_PROMPTS = {
+  gender: {
+    icon: '🪪',
+    title: '你想展示怎样的身份？',
+    sub: '轻点一项即可进入下一步',
+    gridCols: 2,
+  },
+  age: {
+    icon: '⏳',
+    title: '你属于哪个冲浪世代？',
+    sub: '看看星海里有多少同龄搭子',
+    gridCols: 2,
+  },
+  region: {
+    icon: '📍',
+    title: '你在哪片星空下生活？',
+    sub: '抽到同城同好会触发「缘分同频」暴击哦',
+    gridCols: 3,
+  },
+  zodiac: {
+    icon: '✨',
+    title: '你的星座是？',
+    sub: '不同星象会为你的卡片染上不同星云底色',
+    gridCols: 3,
+  },
+  mbti: {
+    icon: '🦋',
+    title: '形容一下你的性格底色',
+    sub: '可选择 1 ～ 2 个最贴切的性格标签',
+    gridCols: 2,
+  },
+  hobbies: {
+    icon: '🎮',
+    title: '平时最喜欢做什么？',
+    sub: '可选择 1 ～ 4 项，特定组合会点亮隐藏头衔！',
+    gridCols: 2,
+  },
+  fanBadge: {
+    icon: '🐾',
+    title: '你与猫巫的故事是？',
+    sub: '选择枚印刻在卡片上的专属粉丝印记',
+    gridCols: 2,
+  },
+  motto: {
+    icon: '💌',
+    title: '留下一句星海问候吧',
+    sub: '当有缘人抽到你的卡片时，会看到这句话',
+    gridCols: 1,
+  },
+};
 
-export function createFanCreatorOverlay({ store, sfx, onToast, onEnterPlanet }) {
+const TAG_ORDER = ['gender', 'age', 'region', 'zodiac', 'mbti', 'hobbies', 'fanBadge', 'motto'];
+// Total steps:
+// 0: Welcome + Read Bilibili Avatar/Nickname
+// 1: Verify Follow @猫巫
+// 2..9: One tag category per step (TAG_ORDER[0..7])
+// 10: Ceremonial Full-Size Fan Card Birth Reveal + Submit to Pool!
+const REVEAL_STEP = 10;
+
+export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEnterPlanet }) {
   const overlayEl = document.getElementById('creator-overlay');
-  const btnBackEl = document.getElementById('btn-creator-back');
-  const brandBadgeEl = document.getElementById('reg-brand-badge');
-  const heroTitlesEl = document.getElementById('reg-hero-titles');
-  const previewWrapEl = document.getElementById('creator-live-preview');
-  const authStepsEl = document.getElementById('creator-auth-steps');
-  const tabsNavEl = document.getElementById('creator-tabs-nav');
-  const tagsFormEl = document.getElementById('creator-tags-form');
-  const btnSubmitEl = document.getElementById('btn-creator-submit');
+  const btnPrevEl = document.getElementById('btn-wiz-prev');
+  const btnFinishEditEl = document.getElementById('btn-wiz-finish-edit');
+  const progressWrapEl = document.getElementById('wiz-progress-wrap');
+  const progressFillEl = document.getElementById('wiz-progress-fill');
+  const progressTxtEl = document.getElementById('wiz-progress-txt');
+  const stageEl = document.getElementById('wiz-stage');
 
-  let activeTabId = 'basic';
+  let curStep = 0;
+  let autoTimer = null;
 
-  // Silent auto-read when inside Bilibili Toy host
-  (async () => {
-    if (!store.state.biliAuth.authorized && typeof window !== 'undefined' && window.toy) {
-      const prof = await requestBiliProfileAuth();
-      if (prof?.isBiliReal) {
-        store.setBiliAuth(prof);
-        if (overlayEl && !overlayEl.classList.contains('hidden')) {
-          renderAll();
-        }
+  function goToStep(nextStep) {
+    if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    curStep = Math.max(0, Math.min(REVEAL_STEP, nextStep));
+    renderCurrentStep();
+  }
+
+  function renderTopBar() {
+    const isEditMode = store.hasSubmittedCard();
+    // Show "← 上一步" on step >= 1, or "← 返回星海" if editing on step 2
+    if (btnPrevEl) {
+      if (curStep === 0 && !isEditMode) {
+        btnPrevEl.classList.add('hidden');
+      } else {
+        btnPrevEl.classList.remove('hidden');
+        btnPrevEl.textContent = isEditMode && curStep <= 2 ? '← 返回星海' : '← 上一步';
       }
     }
-  })();
 
-  function renderHeaderMode() {
-    const isEditMode = store.hasSubmittedCard();
-    btnBackEl?.classList.toggle('hidden', !isEditMode);
-    brandBadgeEl?.classList.toggle('hidden', isEditMode);
-    heroTitlesEl?.classList.toggle('is-compact-edit', isEditMode);
-    const h1 = heroTitlesEl?.querySelector('.reg-main-title');
-    const sub = heroTitlesEl?.querySelector('.reg-sub-desc');
-    if (h1 && sub) {
-      if (isEditMode) {
-        h1.textContent = '编辑我的粉丝卡';
-        sub.textContent = '调整个人标签或重铸星运，保存后立即同步至百万星海卡池';
+    if (btnFinishEditEl) {
+      btnFinishEditEl.classList.toggle('hidden', !(isEditMode && curStep < REVEAL_STEP));
+    }
+
+    if (progressWrapEl && progressFillEl && progressTxtEl) {
+      if (curStep === REVEAL_STEP) {
+        progressFillEl.style.width = '100%';
+        progressTxtEl.textContent = '已完成 ✦';
       } else {
-        h1.textContent = '百万粉之一';
-        sub.textContent = '首次打开录入你的专属名片，以后每次打开直达星海抽卡';
+        const displayNum = curStep + 1;
+        progressFillEl.style.width = `${Math.round((displayNum / 10) * 100)}%`;
+        progressTxtEl.textContent = `${displayNum} / 10`;
       }
     }
   }
 
-  function renderAuthSteps() {
-    if (!authStepsEl) return;
-    const auth = store.state.biliAuth;
-    const followed = store.state.followedMaowu;
-
-    authStepsEl.innerHTML = `
-      <div class="fc-step-bar">
-        <button type="button" class="fc-step-btn${auth.authorized ? ' is-done' : ' is-active'}" id="btn-step-auth">
-          <span class="fc-step-num">${auth.authorized ? '✓' : '1'}</span>
-          <span class="fc-step-txt">
-            <b>${auth.authorized ? '已读取头像昵称' : '读取B站头像昵称'}</b>
-            <i>${auth.authorized ? auth.nickname : '点击授权读取你的档案'}</i>
-          </span>
-        </button>
-        <button type="button" class="fc-step-btn${followed ? ' is-done' : auth.authorized ? ' is-active' : ''}" id="btn-step-follow">
-          <span class="fc-step-num">${followed ? '✓' : '2'}</span>
-          <span class="fc-step-txt">
-            <b>${followed ? '已验证关注猫巫' : '验证已关注 @猫巫'}</b>
-            <i>${followed ? '百万粉身份已认证' : '关注后解锁入池与互抽'}</i>
-          </span>
+  function renderStep0Welcome() {
+    const emblemUrl = createPixelIconDataUrl('🐱');
+    stageEl.innerHTML = `
+      <div class="wiz-card wiz-welcome-card wiz-anim-in">
+        <div class="wiz-emblem-halo">
+          <img class="wiz-emblem-img" src="${emblemUrl}" alt="" />
+        </div>
+        <div class="wiz-kicker">✦ 猫巫 · 百万粉星海企划 ✦</div>
+        <h1 class="wiz-hero-title">百万粉之一</h1>
+        <p class="wiz-hero-desc">
+          每一颗星星都是独一无二的你。<br />
+          只需一步步选几个小标签，即可生成你的专属粉丝卡，投入星海与百万同好互相抽卡偶遇！
+        </p>
+        <div class="wiz-privacy-note">🔒 仅在你自愿参与时读取头像与昵称，绝不私自抓取</div>
+        <button type="button" class="wiz-primary-btn" id="btn-wiz-auth">
+          读取我的B站头像与昵称 ▸
         </button>
       </div>
     `;
 
-    authStepsEl.querySelector('#btn-step-auth')?.addEventListener('click', async () => {
+    stageEl.querySelector('#btn-wiz-auth')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '正在读取档案…';
       sfx.playTap();
-      const prof = await requestBiliProfileAuth(auth.nickname);
+      const prof = await requestBiliProfileAuth(store.state.biliAuth.nickname);
       store.setBiliAuth(prof);
       sfx.playChargeStep(3);
-      onToast?.(
-        prof.isBiliReal
-          ? `✨ 已读取B站档案：${prof.nickname}`
-          : `✨ 已载入档案「${prof.nickname}」（点击卡片头像或改名可自定义）`
-      );
-      renderAll();
-    });
-
-    authStepsEl.querySelector('#btn-step-follow')?.addEventListener('click', async () => {
-      if (!store.state.biliAuth.authorized) {
-        const prof = await requestBiliProfileAuth(auth.nickname);
-        store.setBiliAuth(prof);
-      }
-      sfx.playTap();
-      await verifyAndFollowMaowu();
-      store.setFollowedMaowu(true);
-      sfx.playOrbBurst('SSR', 2);
-      onToast?.('🎉 关注验证通过！选好下方标签即可生成卡片开启互抽');
-      renderAll();
+      goToStep(1);
     });
   }
 
-  function renderPreviewCard() {
-    if (!previewWrapEl) return;
-    const { card, evalRes } = store.getDraftPreviewCard();
+  function renderStep1Follow() {
     const auth = store.state.biliAuth;
-    const r = RARITIES[card.rarity] || RARITIES.R;
     const avSrc = auth.avatarUrl || createPixelIconDataUrl(auth.avatarEmoji || '🐱');
-    const code = formatFanShareCode(card);
-    const rerolls = store.state.rerollsLeft ?? 0;
+    const followed = store.state.followedMaowu;
 
-    previewWrapEl.innerHTML = `
-      <div class="fc-preview-card rarity-${card.rarity}">
-        <canvas class="fc-preview-sky" width="96" height="48"></canvas>
-        <div class="fc-preview-inner">
-          <div class="fc-prev-left">
-            <button type="button" class="fc-avatar-btn" id="btn-fc-avatar" title="点击切换像素头像">
-              <img class="fc-avatar-img${auth.avatarUrl ? ' is-photo' : ''}" src="${avSrc}" alt="" />
-              ${!auth.isBiliReal ? '<i class="fc-av-badge">换</i>' : ''}
-            </button>
-            <div class="fc-prev-info">
-              <div class="fc-prev-name-row">
-                <span class="fc-prev-name">${auth.authorized ? card.nickname : '待读取你的昵称'}</span>
-                ${
-                  auth.authorized && !auth.isBiliReal
-                    ? '<button type="button" class="fc-edit-nick-btn" id="btn-fc-edit-nick">改名</button>'
-                    : ''
-                }
-              </div>
-              <div class="fc-prev-synergy">✦ ${evalRes.synergyTitle} · 完整度 ${evalRes.completenessPct}%</div>
-              <div class="fc-prev-mini-chips">
-                ${card.chipList
-                  .slice(0, 5)
-                  .map((c) => `<span>${c}</span>`)
-                  .join('')}
-              </div>
-            </div>
-          </div>
-          <div class="fc-prev-right">
-            <span class="fc-rarity-pill" style="color:${r.color};border-color:${r.color}55;background:#ffffff">
-              ${r.key} · ${r.label}
-            </span>
-            <span class="fc-code-txt">#${code}</span>
-            <button type="button" class="fc-reroll-btn" id="btn-fc-reroll" ${rerolls <= 0 ? 'disabled' : ''}>
-              🎲 摇星运(${rerolls})
-            </button>
+    stageEl.innerHTML = `
+      <div class="wiz-card wiz-welcome-card wiz-anim-in">
+        <div class="wiz-profile-box">
+          <button type="button" class="wiz-avatar-wrap" id="btn-wiz-cycle-av" title="点击切换像素头像">
+            <img class="wiz-avatar-img${auth.avatarUrl ? ' is-photo' : ''}" src="${avSrc}" alt="" />
+            ${!auth.isBiliReal ? '<i class="wiz-av-tag">点我换头像</i>' : ''}
+          </button>
+          <div class="wiz-hello-row">
+            <span class="wiz-hello-name">你好呀，${auth.nickname || '星海同好'}</span>
+            ${
+              !auth.isBiliReal
+                ? '<button type="button" class="wiz-inline-edit" id="btn-wiz-edit-nick">修改昵称</button>'
+                : ''
+            }
           </div>
         </div>
+
+        <h2 class="wiz-step-title">确认关注 @猫巫</h2>
+        <p class="wiz-hero-desc">
+          为了守护百万粉卡池的纯粹，<br />
+          验证已关注猫巫后，就可以一步步挑选你的卡片标签啦！
+        </p>
+
+        <button type="button" class="wiz-primary-btn" id="btn-wiz-follow">
+          ${followed ? '已验证关注 · 开始挑选标签 ▸' : '验证已关注 @猫巫 · 下一步 ▸'}
+        </button>
       </div>
     `;
 
-    const skyCvs = previewWrapEl.querySelector('canvas.fc-preview-sky');
-    const skyCtx = skyCvs?.getContext('2d');
-    if (skyCtx) {
-      renderCardSceneFrame(skyCtx, { id: card.id, category: card.category, rarity: card.rarity }, 1);
-    }
-
-    previewWrapEl.querySelector('#btn-fc-avatar')?.addEventListener('click', () => {
+    stageEl.querySelector('#btn-wiz-cycle-av')?.addEventListener('click', () => {
       if (auth.isBiliReal) return;
       sfx.playTap();
       store.cycleAvatarEmoji();
-      renderPreviewCard();
+      renderStep1Follow();
     });
 
-    previewWrapEl.querySelector('#btn-fc-edit-nick')?.addEventListener('click', () => {
+    stageEl.querySelector('#btn-wiz-edit-nick')?.addEventListener('click', () => {
       sfx.playTap();
       let entered = null;
       try {
-        entered = window.prompt('输入你的粉丝卡昵称（上线B站Toy后自动读取真实B站昵称）：', auth.nickname);
+        entered = window.prompt('输入展示在粉丝卡上的昵称（上线B站Toy后自动读取B站昵称）：', auth.nickname);
       } catch {
-        // ignore sandbox
+        // ignore
       }
       if (entered && entered.trim()) {
         store.updateCustomNickname(entered.trim());
-        renderPreviewCard();
-        renderAuthSteps();
+        renderStep1Follow();
       }
     });
 
-    previewWrapEl.querySelector('#btn-fc-reroll')?.addEventListener('click', () => {
-      const res = store.rerollDraftDestiny();
-      if (!res) return;
-      sfx.playOrbBurst(res.rarity === 'UR' || res.rarity === 'SSR' ? res.rarity : 'SR', 2);
-      onToast?.(`🎲 星运重铸成功！当前卡片等级：${res.rarity} · ${RARITIES[res.rarity]?.label}`);
-      renderPreviewCard();
+    stageEl.querySelector('#btn-wiz-follow')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      sfx.playTap();
+      await verifyAndFollowMaowu();
+      store.setFollowedMaowu(true);
+      sfx.playOrbBurst('SR', 2);
+      goToStep(2);
     });
   }
 
-  function renderTabs() {
-    if (!tabsNavEl || !tagsFormEl) return;
-    tabsNavEl.innerHTML = CREATOR_TABS.map(
-      (t) =>
-        `<button type="button" class="reg-tab-btn${t.id === activeTabId ? ' is-active' : ''}" data-tab="${t.id}">${t.label}</button>`
-    ).join('');
+  function renderTagStep(tagIdx) {
+    const dimKey = TAG_ORDER[tagIdx];
+    const dimSpec = TAG_DIMENSIONS.find((d) => d.key === dimKey);
+    const meta = TAG_STEP_PROMPTS[dimKey];
+    if (!dimSpec || !meta) return;
 
-    tabsNavEl.querySelectorAll('.reg-tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sfx.playTap();
-        activeTabId = btn.dataset.tab || 'basic';
-        renderTabs();
-      });
-    });
+    const selectedVal = store.state.draftTags[dimKey];
+    const iconUrl = createPixelIconDataUrl(meta.icon);
+    const { evalRes } = store.getDraftPreviewCard();
+    const hasSpecialSynergy = dimKey === 'hobbies' && evalRes.synergyTitle !== '猫巫星海旅人';
 
-    const curTab = CREATOR_TABS.find((t) => t.id === activeTabId) || CREATOR_TABS[0];
-    const dt = store.state.draftTags;
-    const dims = TAG_DIMENSIONS.filter((d) => curTab.dims.includes(d.key));
-
-    tagsFormEl.innerHTML = dims
-      .map((dim) => {
-        const selectedVal = dt[dim.key];
-        const optionsHtml = dim.options
-          .map((opt) => {
-            const isOn = dim.multi
-              ? Array.isArray(selectedVal) && selectedVal.includes(opt)
-              : selectedVal === opt;
-            return `<button type="button" class="fc-tag-chip${isOn ? ' is-on' : ''}${
-              dim.key === 'motto' ? ' is-motto' : ''
-            }" data-dim="${dim.key}" data-val="${opt}">${opt}</button>`;
-          })
-          .join('');
-
+    const optionsHtml = dimSpec.options
+      .map((opt) => {
+        const isOn = dimSpec.multi
+          ? Array.isArray(selectedVal) && selectedVal.includes(opt)
+          : selectedVal === opt;
         return `
-          <div class="fc-dim-block">
-            <div class="fc-dim-title">${dim.label}</div>
-            <div class="fc-dim-chips${dim.key === 'motto' ? ' is-motto-list' : ''}">${optionsHtml}</div>
-          </div>
+          <button type="button" class="wiz-opt-btn${isOn ? ' is-selected' : ''}${
+            meta.gridCols === 1 ? ' is-full-row' : ''
+          }" data-val="${opt}">
+            <span>${opt}</span>
+            ${isOn ? '<i class="wiz-check">✓</i>' : ''}
+          </button>
         `;
       })
       .join('');
 
-    tagsFormEl.querySelectorAll('.fc-tag-chip').forEach((btn) => {
+    stageEl.innerHTML = `
+      <div class="wiz-card wiz-question-card wiz-anim-in">
+        <div class="wiz-q-head">
+          <img class="wiz-q-icon" src="${iconUrl}" alt="" />
+          <h2 class="wiz-step-title">${meta.title}</h2>
+          <p class="wiz-step-sub">${meta.sub}</p>
+          ${
+            hasSpecialSynergy
+              ? `<div class="wiz-synergy-toast">⚡ 已触发隐藏羁绊头衔：「${evalRes.synergyTitle}」</div>`
+              : ''
+          }
+        </div>
+
+        <div class="wiz-options-grid cols-${meta.gridCols}">
+          ${optionsHtml}
+        </div>
+
+        ${
+          dimSpec.multi
+            ? `<div class="wiz-step-footer">
+                 <button type="button" class="wiz-primary-btn" id="btn-wiz-next">
+                   选好啦，下一步 ▸
+                 </button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    stageEl.querySelectorAll('.wiz-opt-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const dimKey = btn.dataset.dim;
         const val = btn.dataset.val;
-        const dimSpec = TAG_DIMENSIONS.find((d) => d.key === dimKey);
-        if (!dimSpec) return;
         sfx.playTap();
         store.toggleDraftTag(dimKey, val, dimSpec.multi, dimSpec.maxSelect);
-        renderPreviewCard();
-        renderTabs();
+
+        if (dimSpec.multi) {
+          // Re-render current multi-select step in place without replay entrance bounce
+          renderTagStepInPlace(tagIdx);
+        } else {
+          // Single-select: highlight selection immediately, then glide smoothly to next step!
+          stageEl.querySelectorAll('.wiz-opt-btn').forEach((b) => b.classList.toggle('is-selected', b === btn));
+          sfx.playChargeStep(2);
+          autoTimer = setTimeout(() => {
+            goToStep(curStep + 1);
+          }, 210);
+        }
       });
+    });
+
+    stageEl.querySelector('#btn-wiz-next')?.addEventListener('click', () => {
+      sfx.playChargeStep(3);
+      goToStep(curStep + 1);
     });
   }
 
-  function syncBottomCta() {
-    if (!btnSubmitEl) return;
-    const authOk = store.state.biliAuth.authorized;
-    const followOk = store.state.followedMaowu;
+  function renderTagStepInPlace(tagIdx) {
+    renderTagStep(tagIdx);
+    stageEl.querySelector('.wiz-card')?.classList.remove('wiz-anim-in');
+  }
+
+  function renderRevealStep() {
+    const { card, evalRes } = store.getDraftPreviewCard();
+    const r = RARITIES[card.rarity] || RARITIES.R;
+    const rerolls = store.state.rerollsLeft ?? 0;
     const isEditMode = store.hasSubmittedCard();
 
-    if (!authOk) {
-      btnSubmitEl.textContent = '① 点击一键读取头像昵称并继续 ▸';
-      btnSubmitEl.classList.add('is-ready');
-    } else if (!followOk) {
-      btnSubmitEl.textContent = '② 点击验证已关注 @猫巫 并继续 ▸';
-      btnSubmitEl.classList.add('is-ready');
-    } else if (isEditMode) {
-      btnSubmitEl.textContent = '✨ 保存修改 · 返回星海抽卡 ▸';
-      btnSubmitEl.classList.add('is-ready');
-    } else {
-      btnSubmitEl.textContent = '✨ 投入百万星海卡池 · 开启抽卡 ▸';
-      btnSubmitEl.classList.add('is-ready');
+    stageEl.innerHTML = `
+      <div class="wiz-reveal-wrap wiz-anim-in">
+        <div class="wiz-reveal-head">
+          <span class="wiz-reveal-badge" style="color:${r.color}">✦ 专属卡片已生成 · ${r.key} ${r.label} ✦</span>
+        </div>
+
+        <div class="wiz-reveal-card-slot" id="wiz-reveal-card-slot"></div>
+
+        <div class="wiz-reveal-actions">
+          <button type="button" class="wiz-reroll-pill" id="btn-wiz-reroll" ${rerolls <= 0 ? 'disabled' : ''}>
+            🎲 ${rerolls > 0 ? `免费重铸星运等级（剩余 ${rerolls} 次）` : '今日重铸次数已用完'}
+          </button>
+          <button type="button" class="wiz-primary-btn is-glow" id="btn-wiz-submit">
+            ${isEditMode ? '✨ 保存卡片修改 · 返回星海抽卡 ▸' : '✨ 投入百万卡池 · 开启抽卡 ▸'}
+          </button>
+        </div>
+      </div>
+    `;
+
+    const cardSlot = stageEl.querySelector('#wiz-reveal-card-slot');
+    if (cardSlot && buildCardEl) {
+      cardSlot.appendChild(buildCardEl(card, { isNew: false }));
     }
+
+    stageEl.querySelector('#btn-wiz-reroll')?.addEventListener('click', () => {
+      const res = store.rerollDraftDestiny();
+      if (!res) return;
+      sfx.playOrbBurst(res.rarity === 'UR' || res.rarity === 'SSR' ? res.rarity : 'SR', 2);
+      onToast?.(`🎲 星运重铸完成！当前评定：${res.rarity} · ${RARITIES[res.rarity]?.label}`);
+      renderRevealStep();
+    });
+
+    stageEl.querySelector('#btn-wiz-submit')?.addEventListener('click', () => {
+      const res = store.submitMyCardToPool();
+      if (!res) return;
+      const { card: saved, isFirstSubmit } = res;
+      sfx.playOrbBurst(saved.rarity === 'UR' || saved.rarity === 'SSR' ? saved.rarity : 'SR', 3);
+      const code = formatFanShareCode(saved);
+      onToast?.(
+        isFirstSubmit
+          ? `🎉 你的 ${saved.rarity} 粉丝卡 #${code} 已飞入百万星海！点击星球即可偶遇同好`
+          : `✨ 已保存你的专属粉丝卡 #${code}`
+      );
+      overlayEl?.classList.add('hidden');
+      onEnterPlanet?.();
+    });
   }
 
-  function renderAll() {
-    renderHeaderMode();
-    renderAuthSteps();
-    renderPreviewCard();
-    renderTabs();
-    syncBottomCta();
+  function renderCurrentStep() {
+    renderTopBar();
+    if (curStep === 0) renderStep0Welcome();
+    else if (curStep === 1) renderStep1Follow();
+    else if (curStep >= 2 && curStep <= 9) renderTagStep(curStep - 2);
+    else renderRevealStep();
   }
 
-  btnSubmitEl?.addEventListener('click', async () => {
-    if (!store.state.biliAuth.authorized) {
-      sfx.playTap();
-      const prof = await requestBiliProfileAuth();
-      store.setBiliAuth(prof);
-      sfx.playChargeStep(3);
-      onToast?.(`✨ 已读取档案「${prof.nickname}」！请再点一次验证关注猫巫`);
-      renderAll();
+  btnPrevEl?.addEventListener('click', () => {
+    sfx.playTap();
+    const isEditMode = store.hasSubmittedCard();
+    if (isEditMode && curStep <= 2) {
+      overlayEl?.classList.add('hidden');
+      onEnterPlanet?.();
       return;
     }
-    if (!store.state.followedMaowu) {
-      sfx.playTap();
-      await verifyAndFollowMaowu();
-      store.setFollowedMaowu(true);
-      sfx.playOrbBurst('SSR', 2);
-      onToast?.('🎉 关注猫巫验证通过！确认标签无误后再点一次即可入池抽卡');
-      renderAll();
-      return;
-    }
-
-    const res = store.submitMyCardToPool();
-    if (!res) return;
-    const { card, isFirstSubmit } = res;
-    sfx.playOrbBurst(card.rarity === 'UR' || card.rarity === 'SSR' ? card.rarity : 'SR', 3);
-    const code = formatFanShareCode(card);
-    onToast?.(
-      isFirstSubmit
-        ? `🎉 你的 ${card.rarity} 粉丝卡 #${code} 已入池！以后打开将直接进入星海抽卡`
-        : `✨ 已更新你的专属粉丝卡 #${code}`
-    );
-    overlayEl?.classList.add('hidden');
-    onEnterPlanet?.();
+    goToStep(curStep - 1);
   });
 
-  btnBackEl?.addEventListener('click', () => {
-    if (!store.hasSubmittedCard()) return;
+  btnFinishEditEl?.addEventListener('click', () => {
     sfx.playTap();
-    overlayEl?.classList.add('hidden');
-    onEnterPlanet?.();
+    goToStep(REVEAL_STEP);
   });
 
   return {
-    open() {
-      renderAll();
+    open(startAtEdit = false) {
+      // First-time user starts gently at Step 0 (or Step 1/2 if already authed);
+      // Returning user editing tags starts right at Step 2 (Gender) with a quick "完成预览 ▸" shortcut!
+      if (startAtEdit || store.hasSubmittedCard()) {
+        curStep = 2;
+      } else if (!store.state.biliAuth.authorized) {
+        curStep = 0;
+      } else if (!store.state.followedMaowu) {
+        curStep = 1;
+      } else {
+        curStep = 2;
+      }
+      renderCurrentStep();
       overlayEl?.classList.remove('hidden');
     },
     close() {
+      if (autoTimer) clearTimeout(autoTimer);
       overlayEl?.classList.add('hidden');
-    },
-    isOpen() {
-      return Boolean(overlayEl && !overlayEl.classList.contains('hidden'));
     },
   };
 }

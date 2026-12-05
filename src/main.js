@@ -1267,6 +1267,7 @@ function bindEvents() {
   creatorOverlayRef = createFanCreatorOverlay({
     store,
     sfx,
+    buildCardEl: buildArtCard,
     onToast: showEvolutionBanner,
     onEnterPlanet: enterPlanetStage,
   });
@@ -1751,16 +1752,17 @@ function boot() {
   let cardBgFrame = 0;
   setInterval(() => {
     if (document.hidden) return;
+    const wizCanvas = document.getElementById('wiz-reveal-card-slot')?.querySelector('canvas.card-live-bg');
     const zoomCanvas = !cardZoomOverlayEl.classList.contains('hidden')
       ? cardZoomSlotEl.querySelector('canvas.card-live-bg')
       : null;
     const activeSlot = galleryMode ? carouselStageEl.querySelector('.carousel-slot.active') : null;
     if (activeSlot?.classList.contains('is-dragging')) return;
     const activeCanvas = activeSlot ? activeSlot.querySelector('canvas.card-live-bg') : null;
-    const target = zoomCanvas || activeCanvas;
+    const target = wizCanvas || zoomCanvas || activeCanvas;
     if (!target) return;
     cardBgFrame += 1;
-    const card = store.getCard(target.dataset.cardId);
+    const card = store.getCard(target.dataset.cardId) || store.getDraftPreviewCard().card;
     if (!card) return;
     const ctx = target.getContext('2d');
     if (ctx) renderCardSceneFrame(ctx, card, cardBgFrame);

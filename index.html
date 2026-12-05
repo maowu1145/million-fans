@@ -265,48 +265,21 @@
         </div>
       </div>
 
-      <!-- FIRST-TIME ENTRY REGISTRATION HOME SCREEN (Shown ONLY on 1st visit or when editing My Card!) -->
-      <section class="reg-home hidden" id="creator-overlay">
-        <div class="reg-home-inner">
-          <!-- Header: Brand + Quick Utility Pills (or Back to Star Sea when editing) -->
-          <div class="reg-header">
-            <div class="reg-brand-left">
-              <button type="button" class="reg-back-pill hidden" id="btn-creator-back">← 返回星海</button>
-              <div class="reg-brand-badge" id="reg-brand-badge">
-                <span class="reg-spark-dot">✦</span>
-                <span>猫巫 · 百万粉星海档案局</span>
-              </div>
+      <!-- FIRST-TIME STEP-BY-STEP GUIDED WIZARD (One clean step at a time!) -->
+      <section class="wizard-overlay hidden" id="creator-overlay">
+        <div class="wizard-shell">
+          <!-- Minimalist Top Progress Header -->
+          <div class="wiz-topbar">
+            <button type="button" class="wiz-nav-btn hidden" id="btn-wiz-prev">← 上一步</button>
+            <div class="wiz-progress-wrap" id="wiz-progress-wrap">
+              <div class="wiz-progress-track"><i id="wiz-progress-fill" style="width: 10%"></i></div>
+              <span class="wiz-progress-txt" id="wiz-progress-txt">1 / 10</span>
             </div>
-            <div class="reg-header-utils">
-              <button type="button" class="reg-util-btn" id="btn-reg-music" title="背景音乐">♪</button>
-              <button type="button" class="reg-util-btn" id="btn-reg-guide" title="等级规则说明">? 规则</button>
-            </div>
+            <button type="button" class="wiz-nav-btn is-skip hidden" id="btn-wiz-finish-edit">完成预览 ▸</button>
           </div>
 
-          <!-- Hero Title Block (Compact & Ceremonial) -->
-          <div class="reg-hero-titles" id="reg-hero-titles">
-            <h1 class="reg-main-title">百万粉之一</h1>
-            <p class="reg-sub-desc">点亮你的专属粉丝卡投入星海，与百万同好互相抽卡偶遇</p>
-          </div>
-
-          <!-- Step 1 & 2: Dual Auth + Follow Verification Strip -->
-          <div id="creator-auth-steps"></div>
-
-          <!-- Live Real-Time Fan Card Showcase Stage -->
-          <div id="creator-live-preview"></div>
-
-          <!-- Step 3: Clean 4-Tab Categorized Tag Picker Card (Zero Messy Long Scroll!) -->
-          <div class="reg-tabbed-panel">
-            <div class="reg-tabs-nav" id="creator-tabs-nav"></div>
-            <div class="reg-tab-body" id="creator-tags-form"></div>
-          </div>
-
-          <!-- Bottom Primary Action CTA -->
-          <div class="reg-bottom-cta">
-            <button type="button" class="fc-submit-main-btn" id="btn-creator-submit">
-              ✨ 生成卡片投入百万卡池 · 开启抽卡 ▸
-            </button>
-          </div>
+          <!-- Single-Focus Animated Step Stage -->
+          <div class="wiz-stage" id="wiz-stage"></div>
         </div>
       </section>
     </div>
