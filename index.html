@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light only" />
     <meta name="supported-color-schemes" content="light" />
-    <meta name="theme-color" content="#E2E9F7" />
+    <meta name="theme-color" content="#DCE6F7" />
     <title>百万粉之一</title>
     <script>
       (function () {
@@ -28,36 +28,35 @@
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>
-    <div class="app-shell is-home" id="app-shell">
-      <!-- Full-bleed mobile interactive world stage -->
+    <div class="app-shell" id="app-shell">
+      <!-- Interactive Pixel Planet Gacha Stage (Default Direct Screen on Repeat Visits!) -->
       <canvas id="orb-canvas"></canvas>
 
-      <!-- Top Header in Fan Planet Mode -->
-      <header class="top-bar">
+      <!-- Top Header in Fan Planet Gacha Screen -->
+      <header class="top-bar" id="planet-top-bar">
         <div class="top-row">
-          <div class="brand">
-            <span class="brand-planet-badge" aria-hidden="true">
-              <span class="px-slot" data-px="planet"></span>
-            </span>
-            <span class="brand-text">百万粉星海</span>
-          </div>
+          <button class="glass-pill my-card-entry-pill" id="btn-my-card-top" type="button" title="查看或编辑我的专属粉丝卡">
+            <img class="my-pill-avatar" id="top-my-avatar" alt="" />
+            <span id="top-my-label">我的卡</span>
+          </button>
+
           <div class="top-actions">
-            <button class="glass-pill home-back-pill" id="btn-home" type="button" title="返回主界面">
-              <span>主页</span>
-            </button>
-            <button class="glass-pill album-pill" id="btn-my-card-top" type="button" title="查看或编辑我的粉丝卡">
-              <span>我的卡</span>
-            </button>
             <button class="glass-pill album-pill" id="btn-album" type="button" title="已遇同好名册">
               <span class="px-slot" data-px="book"></span>
               <span>名册</span>
+            </button>
+            <button class="glass-pill icon-pill" id="btn-top-rank" type="button" aria-label="人气榜" title="星海高共鸣人气榜">
+              <span class="px-slot" data-px="trophy"></span>
             </button>
             <button class="glass-pill icon-pill ach-pill" id="btn-ach" type="button" aria-label="成就" title="星海成就">
               <span class="px-slot" data-px="medal"></span>
               <span class="pill-dot hidden" id="ach-dot"></span>
             </button>
-            <button class="glass-pill icon-pill" id="btn-top-music" type="button" aria-label="背景音乐" title="切换背景音乐">
+            <button class="glass-pill icon-pill" id="btn-top-music" type="button" aria-label="音乐与音效" title="背景音乐与音效">
               <span>♪</span>
+            </button>
+            <button class="glass-pill icon-pill" id="btn-top-guide" type="button" aria-label="等级说明" title="玩法与等级说明">
+              <span>?</span>
             </button>
           </div>
         </div>
@@ -116,9 +115,15 @@
         </div>
       </div>
 
-      <!-- FULL-SIZE CARD ZOOM OVERLAY -->
+      <!-- FULL-SIZE CARD ZOOM & MY CARD HUB OVERLAY -->
       <div class="card-zoom-overlay hidden" id="card-zoom-overlay">
-        <div class="card-zoom-slot" id="card-zoom-slot"></div>
+        <div class="my-zoom-wrap">
+          <div class="card-zoom-slot" id="card-zoom-slot"></div>
+          <div class="my-card-zoom-actions hidden" id="my-card-zoom-actions">
+            <button type="button" class="mcz-btn is-edit" id="btn-zoom-edit-mine">✏️ 修改标签 / 重铸</button>
+            <button type="button" class="mcz-btn is-share" id="btn-zoom-share-mine">📤 导出粉丝证海报</button>
+          </div>
+        </div>
       </div>
 
       <!-- WORLD EVOLUTION STAGE PREVIEW MODAL -->
@@ -164,7 +169,7 @@
             <button class="rank-close" id="btn-close-resource" type="button" aria-label="关闭">✕</button>
           </div>
           <div class="res-passive-card" id="res-passive-card"></div>
-          <div class="res-footnote">投递个人卡送 25 次 · 星球每升 1 级送 +20 次 · 完成成就领额外次数</div>
+          <div class="res-footnote">首次入池送 25 次 · 星球每升 1 级送 +20 次 · 完成成就领额外次数</div>
         </div>
       </div>
 
@@ -190,26 +195,26 @@
             <div class="onboarding-item">
               <div class="onboarding-badge">1</div>
               <div class="onboarding-text">
-                <div class="onboarding-item-title">自愿授权 · 尊重每一位粉丝隐私</div>
-                <div class="onboarding-item-desc">绝不私自抓取任何粉丝信息！仅在你主动授权读取头像昵称、验证关注 @猫巫 并选好标签投递后，你的卡片才会进入百万星海卡池参与互抽。</div>
+                <div class="onboarding-item-title">首次登记入池 · 下次打开直达抽卡</div>
+                <div class="onboarding-item-desc">绝不私自抓取粉丝信息！首次打开时授权头像昵称、验证关注 @猫巫 并选好标签投递入池；之后每次打开将直接进入星球抽卡界面！</div>
               </div>
             </div>
             <div class="onboarding-item">
               <div class="onboarding-badge">2</div>
               <div class="onboarding-text">
-                <div class="onboarding-item-title">N ～ UR 等级如何公平评定？</div>
-                <div class="onboarding-item-desc">采用「四维成长评定」：① 标签完整度保底（填满6项起保底 R 卡）；② 隐藏兴趣羁绊加成；③ 本命星运签（可免费重铸3次冲击 SSR/UR）；④ 入池后被同好右滑「有缘贴贴」达到一定共鸣数还会自动升阶进化！</div>
+                <div class="onboarding-item-title">N ～ UR 四维公平评定与进化</div>
+                <div class="onboarding-item-desc">① 填满6类标签直接保底 R 卡；② 凑齐特定爱好解锁隐藏羁绊加成；③ 免费 3 次重铸星运冲击 SSR/UR；④ 入池后被同好右滑「有缘贴贴」达到共鸣值还会自动升阶！</div>
               </div>
             </div>
             <div class="onboarding-item">
               <div class="onboarding-badge">3</div>
               <div class="onboarding-text">
                 <div class="onboarding-item-title">灵魂同频暴击与编号互召</div>
-                <div class="onboarding-item-desc">抽卡时若对方与你同地区、同星座或同MBTI/爱好达 3 项，将触发「灵魂同频 · 稀有度升阶暴击」！复制专属编号或通行码还可让好友一键召唤你的卡片。</div>
+                <div class="onboarding-item-desc">抽到与你同地区、同星座或同MBTI/爱好达 3 项的同好，当场触发「灵魂同频 · 稀有度升阶暴击」！点击左上角「我的卡」随时分享或修改标签。</div>
               </div>
             </div>
           </div>
-          <button class="onboarding-start-btn" id="btn-start-onboarding" type="button">明白啦，加入百万星海 ✦</button>
+          <button class="onboarding-start-btn" id="btn-start-onboarding" type="button">明白啦 ✦</button>
         </div>
       </div>
 
@@ -245,171 +250,65 @@
         </div>
       </div>
 
-      <!-- BGM JUKEBOX MODAL -->
+      <!-- BGM & SOUND SETTINGS MODAL -->
       <div class="rank-backdrop bgm-backdrop hidden" id="bgm-modal">
         <div class="rank-sheet bgm-sheet">
           <div class="rank-head">
-            <div class="rank-title">♪ 星海背景音乐</div>
+            <div class="rank-title">♪ 音乐与音效设置</div>
             <button class="rank-close" id="btn-close-bgm" type="button" aria-label="关闭">✕</button>
           </div>
           <div class="bgm-mode-bar">
-            <span class="bgm-mode-hint">播放顺序</span>
+            <button type="button" class="bgm-loop-pill" id="btn-modal-sfx-toggle">🔊 点击音效：开启</button>
             <button type="button" class="bgm-loop-pill" id="btn-bgm-loop-mode">🔄 五首顺序循环</button>
           </div>
           <div class="rank-list bgm-track-list" id="bgm-track-list"></div>
         </div>
       </div>
 
-      <!-- HOME HUB START SCREEN (EXACT 100000冷知识 VISUAL LAYOUT) -->
-      <div class="home-hub" id="home-hub">
-        <div class="home-hub-inner">
-          <!-- Zone 1: Compact Top Stats + Code Search -->
-          <div class="home-top-mini-bar">
-            <div class="home-mini-stats-pill">
-              <span class="hms-item"><span class="px-slot" data-px="book"></span> 偶遇 <b id="home-stat-cards">0</b></span>
-              <i class="hms-dot">·</i>
-              <span class="hms-item is-blue"><span class="px-slot" data-px="planet"></span> <b id="home-stat-lv">LV.0</b></span>
-              <i class="hms-dot">·</i>
-              <span class="hms-item"><span class="px-slot" data-px="trophy"></span> <b id="home-stat-mycard">未入池</b></span>
-            </div>
-            <button type="button" class="home-mini-code-btn" id="btn-home-lookup">
-              <span># 编号搜粉</span>
-            </button>
-          </div>
-
-          <!-- Zone 2: Floating 3-Card Live Pixel Fan + Title -->
-          <div class="home-hero-zone">
-            <div class="home-card-fan" id="home-card-fan" role="button" tabindex="0" aria-label="切换粉丝头像彩蛋">
-              <div class="fan-mini-card fan-left">
-                <div class="fan-mini-surface">
-                  <div class="fan-mini-scene">
-                    <canvas class="home-live-scene" width="96" height="72" data-cat="cosmos" data-rarity="R" data-seed="FAN-L"></canvas>
-                    <img class="fan-mini-sprite" id="fan-icon-left" alt="" />
-                  </div>
-                  <div class="fan-mini-bar"></div>
-                </div>
-              </div>
-              <div class="fan-mini-card fan-center">
-                <div class="fan-mini-surface">
-                  <div class="fan-mini-scene">
-                    <canvas class="home-live-scene" width="96" height="72" data-cat="human" data-rarity="UR" data-seed="FAN-C"></canvas>
-                    <img class="fan-mini-sprite" id="fan-icon-center" alt="" />
-                  </div>
-                  <div class="fan-mini-bar is-pink"></div>
-                </div>
-                <i class="fan-spark s-left">✦</i>
-                <i class="fan-spark s-right">✦</i>
-              </div>
-              <div class="fan-mini-card fan-right">
-                <div class="fan-mini-surface">
-                  <div class="fan-mini-scene">
-                    <canvas class="home-live-scene" width="96" height="72" data-cat="nature" data-rarity="SR" data-seed="FAN-R"></canvas>
-                    <img class="fan-mini-sprite" id="fan-icon-right" alt="" />
-                  </div>
-                  <div class="fan-mini-bar is-purple"></div>
-                </div>
+      <!-- FIRST-TIME ENTRY REGISTRATION HOME SCREEN (Shown ONLY on 1st visit or when editing My Card!) -->
+      <section class="reg-home hidden" id="creator-overlay">
+        <div class="reg-home-inner">
+          <!-- Header: Brand + Quick Utility Pills (or Back to Star Sea when editing) -->
+          <div class="reg-header">
+            <div class="reg-brand-left">
+              <button type="button" class="reg-back-pill hidden" id="btn-creator-back">← 返回星海</button>
+              <div class="reg-brand-badge" id="reg-brand-badge">
+                <span class="reg-spark-dot">✦</span>
+                <span>猫巫 · 百万粉星海档案局</span>
               </div>
             </div>
-
-            <div class="home-hub-brand">
-              <h1 class="home-hub-title" data-text="百万粉之一">百万粉之一</h1>
-              <div class="home-ticker-pill" id="home-ticker-pill">
-                <span class="home-ticker-dot">✦</span>
-                <span class="home-ticker-text" id="home-ticker-text">猫巫百万星海 · 每一颗星星都是独一无二的你</span>
-              </div>
+            <div class="reg-header-utils">
+              <button type="button" class="reg-util-btn" id="btn-reg-music" title="背景音乐">♪</button>
+              <button type="button" class="reg-util-btn" id="btn-reg-guide" title="等级规则说明">? 规则</button>
             </div>
           </div>
 
-          <!-- Zone 3: Dual Hero Portals (Left: Create My Card & Join Pool | Right: Draw Fellow Fans) -->
-          <div class="home-portals-grid">
-            <button type="button" class="home-portal-card portal-tf" id="btn-mode-creator">
-              <div class="home-portal-surface">
-                <span class="home-portal-sheen" aria-hidden="true"></span>
-                <div class="home-portal-scene">
-                  <canvas class="home-live-scene" width="96" height="72" data-cat="human" data-rarity="UR" data-seed="PORTAL-CREATE"></canvas>
-                  <span class="home-portal-chip chip-pink" id="home-creator-chip">第一步 · 专属建卡</span>
-                </div>
-                <div class="home-portal-medallion med-pink">
-                  <img id="home-my-avatar-medallion" alt="" style="width:32px;height:32px;border-radius:8px;image-rendering:pixelated" />
-                </div>
-                <div class="home-portal-body">
-                  <div class="home-portal-title" id="home-creator-title">我的粉丝卡</div>
-                  <div class="home-portal-desc" id="home-creator-desc">读取头像关注验证<br />选标签入驻百万池</div>
-                  <span class="home-portal-cta cta-pink" id="home-creator-cta">生成我的卡 <i class="cta-arrow">▸</i></span>
-                </div>
-              </div>
-            </button>
-
-            <button type="button" class="home-portal-card portal-planet" id="btn-mode-planet">
-              <div class="home-portal-surface">
-                <span class="home-portal-sheen sheen-delay" aria-hidden="true"></span>
-                <div class="home-portal-scene">
-                  <canvas class="home-live-scene" width="96" height="72" data-cat="cosmos" data-rarity="R" data-seed="PORTAL-PLANET"></canvas>
-                  <span class="home-portal-chip chip-blue">第二步 · 互抽同好</span>
-                </div>
-                <div class="home-portal-medallion med-blue">
-                  <span class="px-slot" data-px="planet"></span>
-                </div>
-                <div class="home-portal-body">
-                  <div class="home-portal-title">抽百万同好</div>
-                  <div class="home-portal-desc">抽取入池粉丝卡片<br />同城同星座触发暴击</div>
-                  <span class="home-portal-cta cta-blue">进入星海 <i class="cta-arrow">▸</i></span>
-                </div>
-              </div>
-            </button>
+          <!-- Hero Title Block (Compact & Ceremonial) -->
+          <div class="reg-hero-titles" id="reg-hero-titles">
+            <h1 class="reg-main-title">百万粉之一</h1>
+            <p class="reg-sub-desc">点亮你的专属粉丝卡投入星海，与百万同好互相抽卡偶遇</p>
           </div>
 
-          <!-- Zone 4: Live Top-3 Fan Resonance Leaderboard Card -->
-          <button type="button" class="home-lb-card" id="btn-home-rank" aria-label="展开百万粉星海人气榜">
-            <div class="home-lb-head">
-              <span class="home-lb-title"><span class="px-slot" data-px="trophy"></span> 百万粉星海 · 高共鸣粉丝榜</span>
-              <span class="home-lb-more">完整榜单 ▸</span>
-            </div>
-            <div class="home-lb-rows" id="home-lb-rows"></div>
-          </button>
-
-          <!-- Zone 5: 3-Column Utility Footer -->
-          <div class="home-footer-row is-three-cols">
-            <button type="button" class="home-util-pill is-music" id="btn-home-music">
-              <span>♪</span>
-              <span id="home-music-label">音乐</span>
-            </button>
-            <button type="button" class="home-util-pill" id="btn-home-sound">
-              <span class="px-slot" data-px="soundOn"></span>
-              <span id="home-sound-label">音效:开</span>
-            </button>
-            <button type="button" class="home-util-pill" id="btn-home-guide">
-              <span>? 等级说明</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- FAN CARD CREATOR & POOL OPT-IN OVERLAY -->
-      <div class="tf-overlay fc-creator-overlay hidden" id="creator-overlay">
-        <div class="tf-topbar fc-topbar">
-          <button type="button" class="tf-back-btn" id="btn-creator-back">← 主页</button>
-          <div class="fc-top-title">🪪 制作我的《百万粉之一》专属卡</div>
-          <button type="button" class="fc-share-top-btn hidden" id="btn-creator-share-mine">预览海报</button>
-        </div>
-
-        <div class="fc-scroll-body">
-          <!-- Live Card Preview + Star Destiny Reroll -->
-          <div id="creator-live-preview"></div>
-
-          <!-- Step 1 (Read Avatar/Nick) & Step 2 (Verify Follow @猫巫) -->
+          <!-- Step 1 & 2: Dual Auth + Follow Verification Strip -->
           <div id="creator-auth-steps"></div>
 
-          <!-- Step 3: 8 Preset Tag Dimensions -->
-          <div class="fc-tags-container" id="creator-tags-form"></div>
-        </div>
+          <!-- Live Real-Time Fan Card Showcase Stage -->
+          <div id="creator-live-preview"></div>
 
-        <div class="fc-bottom-bar">
-          <button type="button" class="fc-submit-main-btn" id="btn-creator-submit">
-            ✨ 投递进百万卡池 · 开启互抽 ▸
-          </button>
+          <!-- Step 3: Clean 4-Tab Categorized Tag Picker Card (Zero Messy Long Scroll!) -->
+          <div class="reg-tabbed-panel">
+            <div class="reg-tabs-nav" id="creator-tabs-nav"></div>
+            <div class="reg-tab-body" id="creator-tags-form"></div>
+          </div>
+
+          <!-- Bottom Primary Action CTA -->
+          <div class="reg-bottom-cta">
+            <button type="button" class="fc-submit-main-btn" id="btn-creator-submit">
+              ✨ 生成卡片投入百万卡池 · 开启抽卡 ▸
+            </button>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
 
     <script>

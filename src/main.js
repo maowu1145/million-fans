@@ -418,9 +418,8 @@ function setTutorialStep(step) {
 }
 
 function isPlanetModeActive() {
-  const homeHidden = document.getElementById('home-hub')?.classList.contains('hidden');
   const creatorHidden = document.getElementById('creator-overlay')?.classList.contains('hidden');
-  return Boolean(homeHidden && creatorHidden);
+  return Boolean(creatorHidden);
 }
 
 function showOrbGuide(text) {
@@ -694,6 +693,8 @@ function openAlbumCardZoom(card) {
   sfx.playTap();
   cardZoomSlotEl.innerHTML = '';
   cardZoomSlotEl.appendChild(buildArtCard(card, { isNew: false }));
+  const myActionsEl = document.getElementById('my-card-zoom-actions');
+  myActionsEl?.classList.toggle('hidden', !card?.isMine);
   cardZoomOverlayEl.classList.remove('hidden');
 }
 
@@ -701,6 +702,7 @@ function closeAlbumCardZoom() {
   if (cardZoomOverlayEl.classList.contains('hidden')) return;
   sfx.playTap();
   cardZoomOverlayEl.classList.add('hidden');
+  document.getElementById('my-card-zoom-actions')?.classList.add('hidden');
   cardZoomSlotEl.innerHTML = '';
 }
 
@@ -1216,104 +1218,42 @@ function updateTopAndBag() {
   document.getElementById('ws-name').textContent = ws.stage.name;
   document.getElementById('ws-bar-fill').style.width = `${Math.round(ws.progress * 100)}%`;
 
+  const mc = store.state.myCard;
+  const topMyAvatarEl = document.getElementById('top-my-avatar');
+  const topMyLabelEl = document.getElementById('top-my-label');
+  if (topMyAvatarEl) {
+    topMyAvatarEl.src =
+      mc?.avatarUrl ||
+      store.state.biliAuth.avatarUrl ||
+      createPixelIconDataUrl(mc?.avatarEmoji || store.state.biliAuth.avatarEmoji || '🐱');
+    topMyAvatarEl.style.imageRendering = mc?.avatarUrl || store.state.biliAuth.avatarUrl ? 'auto' : 'pixelated';
+  }
+  if (topMyLabelEl) {
+    topMyLabelEl.textContent = mc ? `我的卡 · ${mc.rarity}` : '我的卡';
+  }
+
   if (!holdingRarity) renderExpCardBar();
 }
 
-// ================= EVENTS & HOME HUB WIRING =================
+// ================= EVENTS & DIRECT-TO-GACHA LIFECYCLE WIRING =================
 function bindEvents() {
-  const homeHubEl = document.getElementById('home-hub');
   const appShellEl = document.getElementById('app-shell');
 
-  const syncHomeStats = () => {
-    const cardsEl = document.getElementById('home-stat-cards');
-    const lvEl = document.getElementById('home-stat-lv');
-    const myCardStatEl = document.getElementById('home-stat-mycard');
-    const soundLabelEl = document.getElementById('home-sound-label');
-    const homeLbRowsEl = document.getElementById('home-lb-rows');
-    const myAvatarMedEl = document.getElementById('home-my-avatar-medallion');
-    const creatorChipEl = document.getElementById('home-creator-chip');
-    const creatorTitleEl = document.getElementById('home-creator-title');
-    const creatorDescEl = document.getElementById('home-creator-desc');
-    const creatorCtaEl = document.getElementById('home-creator-cta');
-
-    if (cardsEl) cardsEl.textContent = String(store.getCollectedCount());
-    if (lvEl) lvEl.textContent = `LV.${store.getWorldStatus().level}`;
-
-    const mc = store.state.myCard;
-    if (myCardStatEl) {
-      myCardStatEl.textContent = mc ? `${mc.rarity} #${formatFanShareCode(mc)}` : '未入池';
-    }
-    if (myAvatarMedEl) {
-      myAvatarMedEl.src =
-        mc?.avatarUrl ||
-        store.state.biliAuth.avatarUrl ||
-        createPixelIconDataUrl(mc?.avatarEmoji || store.state.biliAuth.avatarEmoji || '🐱');
-      myAvatarMedEl.style.imageRendering = mc?.avatarUrl || store.state.biliAuth.avatarUrl ? 'auto' : 'pixelated';
-    }
-    if (mc) {
-      if (creatorChipEl) creatorChipEl.textContent = `已入池 · ${mc.rarity}级`;
-      if (creatorTitleEl) creatorTitleEl.textContent = mc.nickname;
-      if (creatorDescEl) creatorDescEl.innerHTML = `编号 #${formatFanShareCode(mc)}<br />点击编辑标签或重铸`;
-      if (creatorCtaEl) creatorCtaEl.innerHTML = `查看 / 编辑卡片 <i class="cta-arrow">▸</i>`;
-    } else {
-      if (creatorChipEl) creatorChipEl.textContent = '第一步 · 专属建卡';
-      if (creatorTitleEl) creatorTitleEl.textContent = '我的粉丝卡';
-      if (creatorDescEl) creatorDescEl.innerHTML = '读取头像关注验证<br />选标签入驻百万池';
-      if (creatorCtaEl) creatorCtaEl.innerHTML = `生成我的卡 <i class="cta-arrow">▸</i>`;
-    }
-
-    if (soundLabelEl) {
-      soundLabelEl.textContent = store.state.soundEnabled ? '音效:开' : '音效:关';
-    }
-    const homeSoundIconSlot = document.querySelector('#btn-home-sound .px-slot');
-    if (homeSoundIconSlot) {
-      homeSoundIconSlot.innerHTML = store.state.soundEnabled ? PIXEL_ICONS.soundOn : PIXEL_ICONS.soundOff;
-    }
-
-    if (homeLbRowsEl) {
-      const top3 = store.getPopularityLeaderboard().slice(0, 3);
-      homeLbRowsEl.innerHTML = top3
-        .map((row, idx) => {
-          const pos = idx + 1;
-          const badgeCls = pos === 1 ? 'is-p1' : pos === 2 ? 'is-p2' : 'is-p3';
-          const avSrc = row.avatarUrl || createPixelIconDataUrl(row.avatarEmoji || '🐱');
-          const pSrc = getMiniPlanetUrl(Math.min(11, Math.floor((row.likes || 1) / 12)));
-          return `
-            <span class="hlb-row${row.isMine ? ' is-me' : ''}">
-              <span class="hlb-left">
-                <i class="hlb-pos ${badgeCls}">${pos}</i>
-                <img class="hlb-av${row.avatarUrl ? ' is-photo' : ''}" src="${avSrc}" alt="" />
-                <span class="hlb-name">${row.nickname}</span>
-              </span>
-              <span class="hlb-right">
-                <img class="hlb-planet" src="${pSrc}" alt="" />
-                <b class="hlb-score">♥ ${row.likes}</b>
-              </span>
-            </span>
-          `;
-        })
-        .join('');
-    }
-  };
-
-  const openHomeHub = () => {
+  const openRegistrationScreen = () => {
     stopHoldFeed();
     dismissOrbGuide(true);
     dismissFeedGuide(true);
-    orbCanvas.setLayoutMode?.('home');
-    orbCanvas.setOrbVisible(false);
-    syncHomeStats();
-    appShellEl?.classList.remove('is-tf');
-    appShellEl?.classList.add('is-home');
-    homeHubEl?.classList.remove('hidden');
+    appShellEl?.classList.add('is-tf');
+    orbCanvas.setOrbVisible(false, true);
+    creatorOverlayRef?.open();
   };
 
   const enterPlanetStage = () => {
     appShellEl?.classList.remove('is-home', 'is-tf');
+    creatorOverlayRef?.close();
     orbCanvas.setWorldLevel(store.getWorldStatus().level);
     orbCanvas.setLayoutMode?.('planet');
     orbCanvas.setOrbVisible(true);
-    homeHubEl?.classList.add('hidden');
     updateTopAndBag();
     if (tutorialStep === 'tap_orb_1') {
       showOrbGuide('点击中间的星球，偶遇第一位猫巫百万同好！');
@@ -1328,56 +1268,42 @@ function bindEvents() {
     store,
     sfx,
     onToast: showEvolutionBanner,
-    onBackHome: openHomeHub,
     onEnterPlanet: enterPlanetStage,
-    onPreviewCard: (card) => openAlbumCardZoom(card),
   });
 
-  orbCanvas.setLayoutMode?.('home');
-  orbCanvas.setOrbVisible(false);
-  syncHomeStats();
-  store.subscribe(() => syncHomeStats());
-
-  document.getElementById('btn-mode-creator')?.addEventListener('click', () => {
-    sfx.playTap();
-    dismissOrbGuide(true);
-    dismissFeedGuide(true);
-    appShellEl?.classList.remove('is-home');
-    appShellEl?.classList.add('is-tf');
-    orbCanvas.setOrbVisible(false, true);
-    homeHubEl?.classList.add('hidden');
-    creatorOverlayRef.open();
-  });
+  // Core Lifecycle Routing:
+  // 1st time opening (!hasSubmittedCard) -> Registration Home
+  // Repeat visits (hasSubmittedCard)      -> Directly into Planet Gacha!
+  if (store.hasSubmittedCard()) {
+    enterPlanetStage();
+  } else {
+    openRegistrationScreen();
+  }
 
   document.getElementById('btn-my-card-top')?.addEventListener('click', () => {
     sfx.playTap();
     if (store.state.myCard) {
-      openAlbumCardZoom(store.state.myCard);
+      openAlbumCardZoom(store.getCard(store.state.myCard.id) || store.state.myCard);
     } else {
-      creatorOverlayRef.open();
+      openRegistrationScreen();
     }
   });
 
-  document.getElementById('btn-mode-planet')?.addEventListener('click', () => {
-    sfx.playTap();
-    if (!store.hasSubmittedCard()) {
-      showEvolutionBanner('✨ 先关注猫巫并投递你的专属卡片，即可开启互抽百万同好！');
-      appShellEl?.classList.remove('is-home');
-      appShellEl?.classList.add('is-tf');
-      orbCanvas.setOrbVisible(false, true);
-      homeHubEl?.classList.add('hidden');
-      creatorOverlayRef.open();
-      return;
+  document.getElementById('btn-zoom-edit-mine')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAlbumCardZoom();
+    openRegistrationScreen();
+  });
+
+  document.getElementById('btn-zoom-share-mine')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (store.state.myCard) {
+      sfx.playTap();
+      shareTriviaCard(store.getCard(store.state.myCard.id) || store.state.myCard, showEvolutionBanner);
     }
-    enterPlanetStage();
   });
 
-  document.getElementById('btn-home')?.addEventListener('click', () => {
-    sfx.playTap();
-    openHomeHub();
-  });
-
-  document.getElementById('btn-home-rank')?.addEventListener('click', () => {
+  document.getElementById('btn-top-rank')?.addEventListener('click', () => {
     sfx.playTap();
     renderPopularityLeaderboard();
     rankModalEl?.classList.remove('hidden');
@@ -1684,13 +1610,13 @@ function bindEvents() {
   const bgmModalEl = document.getElementById('bgm-modal');
   const bgmTrackListEl = document.getElementById('bgm-track-list');
   const btnBgmLoopModeEl = document.getElementById('btn-bgm-loop-mode');
-  const homeMusicLabelEl = document.getElementById('home-music-label');
-
+  const btnModalSfxEl = document.getElementById('btn-modal-sfx-toggle');
   const syncMusicUi = () => {
     const curId = sfx.getBgmTrackId();
     const loopMode = sfx.getBgmLoopMode();
-    const meta = sfx.getCurrentTrackMeta();
-    if (homeMusicLabelEl) homeMusicLabelEl.textContent = curId === 'off' ? '音乐:关' : meta?.name || '音乐';
+    if (btnModalSfxEl) {
+      btnModalSfxEl.textContent = store.state.soundEnabled ? '🔊 点击音效：开启' : '🔇 点击音效：关闭';
+    }
     if (btnBgmLoopModeEl) {
       btnBgmLoopModeEl.textContent = loopMode === 'playlist' ? '🔄 五首顺序循环' : '🔂 单曲循环';
     }
@@ -1732,22 +1658,26 @@ function bindEvents() {
     });
   };
 
-  document.getElementById('btn-home-music')?.addEventListener('click', () => {
+  const openBgmSettings = () => {
     sfx.playTap();
     bgmModalEl?.classList.remove('hidden');
     syncMusicUi();
-  });
-  document.getElementById('btn-top-music')?.addEventListener('click', () => {
-    sfx.playTap();
-    bgmModalEl?.classList.remove('hidden');
-    syncMusicUi();
-  });
+  };
+
+  document.getElementById('btn-reg-music')?.addEventListener('click', openBgmSettings);
+  document.getElementById('btn-top-music')?.addEventListener('click', openBgmSettings);
   document.getElementById('btn-close-bgm')?.addEventListener('click', () => {
     sfx.playTap();
     bgmModalEl?.classList.add('hidden');
   });
   bgmModalEl?.addEventListener('click', (e) => {
     if (e.target === bgmModalEl) bgmModalEl.classList.add('hidden');
+  });
+  btnModalSfxEl?.addEventListener('click', () => {
+    const on = store.toggleSound();
+    sfx.setEnabled(on);
+    if (on) sfx.playTap();
+    syncMusicUi();
   });
   btnBgmLoopModeEl?.addEventListener('click', () => {
     sfx.playTap();
@@ -1757,77 +1687,8 @@ function bindEvents() {
   sfx.onBgmChange(() => syncMusicUi());
   syncMusicUi();
 
-  document.getElementById('btn-home-sound')?.addEventListener('click', () => {
-    const on = store.toggleSound();
-    sfx.setEnabled(on);
-    if (on) sfx.playTap();
-    syncHomeStats();
-  });
-  document.getElementById('btn-home-guide')?.addEventListener('click', openOnboardingModal);
-
-  // Home Hub animated pixel scenes & 3-card fan
-  const homeCanvases = Array.from(document.querySelectorAll('.home-live-scene'));
-  let homeAnimFrame = 0;
-  const renderHomeCanvases = () => {
-    if (document.hidden || homeHubEl?.classList.contains('hidden')) return;
-    homeAnimFrame += 1;
-    for (const cvs of homeCanvases) {
-      const ctx2d = cvs.getContext('2d');
-      if (!ctx2d) continue;
-      renderCardSceneFrame(
-        ctx2d,
-        { id: cvs.dataset.seed || 'HOME', category: cvs.dataset.cat || 'cosmos', rarity: cvs.dataset.rarity || 'R' },
-        homeAnimFrame
-      );
-    }
-  };
-  renderHomeCanvases();
-  setInterval(renderHomeCanvases, 520);
-
-  const FAN_ICON_SETS = [
-    ['🐱', '👑', '🌸'],
-    ['🦊', '⭐', '🐰'],
-    ['🐼', '🌙', '🦋'],
-    ['🦄', '🎮', '🐣'],
-  ];
-  let fanSetIdx = 0;
-  const applyFanIcons = (idx) => {
-    const [a, b, c] = FAN_ICON_SETS[idx % FAN_ICON_SETS.length];
-    const fl = document.getElementById('fan-icon-left');
-    const fc = document.getElementById('fan-icon-center');
-    const fr = document.getElementById('fan-icon-right');
-    if (fl) fl.src = createPixelIconDataUrl(a);
-    if (fc) fc.src = createPixelIconDataUrl(b);
-    if (fr) fr.src = createPixelIconDataUrl(c);
-  };
-  applyFanIcons(0);
-  const homeFanEl = document.getElementById('home-card-fan');
-  homeFanEl?.addEventListener('click', () => {
-    sfx.playChargeStep(3);
-    fanSetIdx = (fanSetIdx + 1) % FAN_ICON_SETS.length;
-    applyFanIcons(fanSetIdx);
-    homeFanEl.classList.remove('is-popping');
-    void homeFanEl.offsetWidth;
-    homeFanEl.classList.add('is-popping');
-  });
-
-  const HOME_TEASERS = [
-    '猫巫百万星海 · 每一颗星星都是独一无二的你',
-    '先授权读取头像并验证关注猫巫，即可投递专属卡片',
-    '抽到同城、同星座、同爱好的同好将触发稀有度暴击！',
-    '右滑「有缘贴贴」为同好积攒共鸣，卡片还能自动进化升阶',
-  ];
-  let teaserIdx = 0;
-  const tickerTextEl = document.getElementById('home-ticker-text');
-  setInterval(() => {
-    if (!tickerTextEl || homeHubEl?.classList.contains('hidden')) return;
-    tickerTextEl.classList.add('is-fading');
-    setTimeout(() => {
-      teaserIdx = (teaserIdx + 1) % HOME_TEASERS.length;
-      tickerTextEl.textContent = HOME_TEASERS[teaserIdx];
-      tickerTextEl.classList.remove('is-fading');
-    }, 220);
-  }, 4400);
+  document.getElementById('btn-reg-guide')?.addEventListener('click', openOnboardingModal);
+  document.getElementById('btn-top-guide')?.addEventListener('click', openOnboardingModal);
 }
 
 function setupToySafeArea() {
