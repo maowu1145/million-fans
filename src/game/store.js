@@ -9,7 +9,14 @@ import {
 } from '../data/fanTagsAndPool.js';
 import { CARD_EXP_MAP, WORLD_STAGES, getWorldProgress } from '../data/worldLevels.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
-import { decodePortableFanToken } from './biliToyBridge.js';
+import {
+  decodePortableFanToken,
+  cloudUpsertMyCard,
+  cloudDrawRandomCard,
+  cloudLikeCard,
+  cloudLookupCardByCode,
+  cloudFetchLeaderboard,
+} from './biliToyBridge.js';
 
 const STORAGE_KEY = 'maowu_million_fans_v1';
 
@@ -56,6 +63,9 @@ export class MillionFansStore {
   constructor() {
     this.state = this._load();
     this.listeners = new Set();
+    this.cloudLeaderboard = null;
+    this.cloudTotalCards = 0;
+    setTimeout(() => this.refreshCloudLeaderboard(), 400);
   }
 
   _load() {
@@ -213,23 +223,41 @@ export class MillionFansStore {
     };
   }
 
-  submitMyCardToPool() {
+  async submitMyCardToPoolAsync() {
     if (!this.state.biliAuth.authorized || !this.state.followedMaowu) return null;
     const isFirstSubmit = !this.state.myCard;
     const { card } = this.getDraftPreviewCard();
-    const myNum = this.state.myCard?.id || `MW-${1001 + Math.floor(Math.random() * 899)}`;
-    const finalized = hydrateFanCardFields({
-      ...card,
-      id: myNum,
-      isMine: true,
-      createdAt: this.state.myCard?.createdAt || Date.now(),
-    });
+
+    // Sync to real server DB at https://api.mowulemm.com/v1/million-fans/cards
+    const cloudRes = await cloudUpsertMyCard(card);
+    let finalized;
+    if (cloudRes?.card) {
+      this.cloudTotalCards = cloudRes.totalCards || this.cloudTotalCards;
+      finalized = hydrateFanCardFields({
+        ...cloudRes.card,
+        isMine: true,
+      });
+    } else {
+      const myNum = this.state.myCard?.id || `MW-${1001 + Math.floor(Math.random() * 899)}`;
+      finalized = hydrateFanCardFields({
+        ...card,
+        id: myNum,
+        isMine: true,
+        createdAt: this.state.myCard?.createdAt || Date.now(),
+      });
+    }
+
     this.state.myCard = finalized;
     if (isFirstSubmit) {
-      this.state.remainingDraws = Math.max(25, (this.state.remainingDraws || 0));
+      this.state.remainingDraws = Math.max(25, this.state.remainingDraws || 0);
     }
     this._emit();
-    return { card: finalized, isFirstSubmit };
+    this.refreshCloudLeaderboard();
+    return { card: finalized, isFirstSubmit, syncedToCloud: Boolean(cloudRes?.card) };
+  }
+
+  submitMyCardToPool() {
+    return this.submitMyCardToPoolAsync();
   }
 
   getAllPoolCards() {
@@ -264,7 +292,18 @@ export class MillionFansStore {
     const txt = String(rawInput || '').trim();
     if (!txt) return null;
 
-    // 1. Check portable cross-player token (MWP-...)
+    // 1. Query real cloud server DB first (https://api.mowulemm.com/v1/million-fans/card)
+    const cloudCard = await cloudLookupCardByCode(txt);
+    if (cloudCard) {
+      this.state.importedCards[cloudCard.id] = cloudCard;
+      if (!this.state.collection[cloudCard.id] && !cloudCard.isMine) {
+        this.state.collection[cloudCard.id] = { count: 1, firstObtainedAt: Date.now(), favorite: false };
+      }
+      this._emit();
+      return cloudCard;
+    }
+
+    // 2. Check portable cross-player token (MWP-...)
     const decoded = decodePortableFanToken(txt);
     if (decoded) {
       this.state.importedCards[decoded.id] = decoded;
@@ -275,24 +314,36 @@ export class MillionFansStore {
       return decoded;
     }
 
-    // 2. Check MW00001 / #MW-0008 / bare number
-    const upper = txt.toUpperCase();
+    // 3. Check local / starter pool MW00001 / bare number
+    const upper = txt.toUpperCase().replace(/^#/, '');
     const pool = this.getAllPoolCards();
     const direct = pool.find((c) => c.id.toUpperCase() === upper || formatFanShareCode(c) === upper);
     if (direct) return direct;
 
-    const m = /(?:MW|LZ)?[-\s]*(\d{1,5})/.exec(upper);
+    const m = /(?:MW|LZ)?[-\s]*(\d{1,6})/.exec(upper);
     if (!m) return null;
     const num = Number(m[1]);
-    const targetId = `MW-${String(num).padStart(4, '0')}`;
-    return pool.find((c) => c.id === targetId) || null;
+    const c4 = `MW-${String(num).padStart(4, '0')}`;
+    const c5 = `MW-${String(num).padStart(5, '0')}`;
+    return pool.find((c) => c.id === c4 || c.id === c5) || null;
   }
 
   likeFanCard(cardId) {
     if (!cardId || this.state.likedCards[cardId]) return false;
     this.state.likedCards[cardId] = true;
     this.state.extraPoolLikes[cardId] = (this.state.extraPoolLikes[cardId] || 0) + 1;
+    if (this.state.importedCards[cardId]) {
+      this.state.importedCards[cardId].likes = (this.state.importedCards[cardId].likes || 1) + 1;
+    }
     this._emit();
+    // Persist resonance like to cloud server DB!
+    cloudLikeCard(cardId).then((res) => {
+      if (res?.ok && typeof res.likes === 'number' && this.state.importedCards[cardId]) {
+        this.state.importedCards[cardId].likes = res.likes;
+        if (res.rarity) this.state.importedCards[cardId].rarity = res.rarity;
+        this._save();
+      }
+    });
     return true;
   }
 
@@ -379,22 +430,40 @@ export class MillionFansStore {
   }
 
   /**
-   * Draws fellow fans' cards from the pool + computes live Tag Resonance!
+   * Prioritizes drawing REAL user-submitted Bilibili Fan Cards from https://api.mowulemm.com/v1/million-fans/draw!
+   * Falls back to warm starter cards only during cold-start (when all current real cloud cards are already collected) or offline.
    */
-  drawBatch(requestedCount = 1) {
+  async drawBatchAsync() {
     if (!this.hasSubmittedCard()) return null;
     const available = this.getRemainingDraws();
     if (available < 1) return null;
     this.state.remainingDraws = Math.max(0, available - 1);
 
-    const pool = this.getAllPoolCards().filter((c) => !c.isMine);
-    const uncollected = pool.filter((c) => !this.state.collection[c.id]);
-    const candidates = uncollected.length > 0 ? uncollected : pool;
+    const excludeIds = Object.keys(this.state.collection);
+    if (this.state.myCard?.id) excludeIds.push(this.state.myCard.id);
 
-    const picked = { ...candidates[Math.floor(Math.random() * candidates.length)] };
+    let picked = null;
+    const cloudDraw = await cloudDrawRandomCard(excludeIds);
+    if (cloudDraw?.card && !cloudDraw.card.isMine && !this.state.collection[cloudDraw.card.id]) {
+      picked = { ...cloudDraw.card };
+      this.state.importedCards[picked.id] = { ...cloudDraw.card };
+      this.cloudTotalCards = cloudDraw.totalCards || this.cloudTotalCards;
+    }
+
+    if (!picked) {
+      const pool = this.getAllPoolCards().filter((c) => !c.isMine);
+      const uncollected = pool.filter((c) => !this.state.collection[c.id]);
+      if (uncollected.length > 0) {
+        picked = { ...uncollected[Math.floor(Math.random() * uncollected.length)] };
+      } else if (cloudDraw?.card && !cloudDraw.card.isMine) {
+        picked = { ...cloudDraw.card };
+        this.state.importedCards[picked.id] = { ...cloudDraw.card };
+      } else {
+        picked = { ...pool[Math.floor(Math.random() * pool.length)] };
+      }
+    }
+
     const resonance = computeTagResonance(this.state.myCard, picked);
-
-    // Fate Resonance Crit: sharing >= 3 tags boosts the encounter glow by +1 tier!
     let effectiveRarity = picked.rarity;
     if (resonance.critUpgrade) {
       const rIdx = RARITY_ORDER.indexOf(effectiveRarity);
@@ -425,6 +494,25 @@ export class MillionFansStore {
       items: [{ card: picked, isNew, resonance }],
       highestRarity: effectiveRarity,
     };
+  }
+
+  async refreshCloudLeaderboard() {
+    const res = await cloudFetchLeaderboard(30);
+    if (!res) return null;
+    this.cloudLeaderboard = res.items;
+    this.cloudTotalCards = res.totalCards || 0;
+    for (const c of res.items) {
+      if (!c.isMine) this.state.importedCards[c.id] = c;
+    }
+    if (res.myCard && this.state.myCard) {
+      this.state.myCard = hydrateFanCardFields({
+        ...this.state.myCard,
+        ...res.myCard,
+        isMine: true,
+      });
+    }
+    this._emit();
+    return res;
   }
 
   toggleFavorite(cardId) {
@@ -522,6 +610,22 @@ export class MillionFansStore {
   }
 
   getPopularityLeaderboard() {
+    if (Array.isArray(this.cloudLeaderboard) && this.cloudLeaderboard.length > 0) {
+      const merged = new Map();
+      for (const c of this.cloudLeaderboard) merged.set(c.id, c);
+      if (this.state.myCard && !merged.has(this.state.myCard.id)) {
+        merged.set(this.state.myCard.id, this.state.myCard);
+      }
+      // Keep warm starter companions alongside early real entrants until 15+ real fans populate the top board
+      if (merged.size < 15) {
+        for (const s of SEED_FAN_CARDS.slice(0, 15 - merged.size)) {
+          if (!merged.has(s.id)) merged.set(s.id, s);
+        }
+      }
+      return Array.from(merged.values())
+        .sort((a, b) => (b.likes || 0) - (a.likes || 0))
+        .map((card, idx) => ({ ...card, rank: idx + 1 }));
+    }
     return this.getAllPoolCards()
       .sort((a, b) => (b.likes || 0) - (a.likes || 0))
       .map((card, idx) => ({ ...card, rank: idx + 1 }));

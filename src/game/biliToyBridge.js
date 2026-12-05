@@ -1,5 +1,36 @@
 import { PRESET_AVATAR_EMOJIS, hydrateFanCardFields } from '../data/fanTagsAndPool.js';
 
+export const CLOUD_API_BASE = 'https://api.mowulemm.com/v1/million-fans';
+export const MAOWU_BILI_MID = '89109687';
+const CLIENT_KEY_STORAGE = 'maowu_mf_client_key_v1';
+
+export function getOrCreateClientKey(toyOpenId = '') {
+  if (toyOpenId && /^[A-Za-z0-9_.:-]{8,128}$/.test(toyOpenId)) {
+    try {
+      localStorage.setItem(CLIENT_KEY_STORAGE, `bili_${toyOpenId}`);
+    } catch {
+      // ignore
+    }
+    return `bili_${toyOpenId}`;
+  }
+  try {
+    const saved = localStorage.getItem(CLIENT_KEY_STORAGE);
+    if (saved && /^[A-Za-z0-9_.:-]{8,128}$/.test(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  const rand =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? `web_${crypto.randomUUID()}`
+      : `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  try {
+    localStorage.setItem(CLIENT_KEY_STORAGE, rand);
+  } catch {
+    // ignore
+  }
+  return rand;
+}
+
 export function normalizeAvatarUrl(url) {
   if (!url || typeof url !== 'string') return null;
   const trimmed = url.trim();
@@ -11,19 +42,25 @@ export function normalizeAvatarUrl(url) {
   return trimmed;
 }
 
-function requestToyRpc(payload, timeoutMs = 1800) {
+function isInToyIframe() {
+  try {
+    return Boolean(window.parent && window.parent !== window);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Sends a request over Bilibili Toy's official `toy-sdk-rpc` postMessage protocol.
+ * Longer default timeout (15s) allows the user time to click "接受" on Bilibili's consent sheet!
+ */
+function requestToyRpc(payload, timeoutMs = 15000) {
   return new Promise((resolve) => {
-    let inFrame = false;
-    try {
-      inFrame = Boolean(window.parent && window.parent !== window);
-    } catch {
-      inFrame = true;
-    }
-    if (!inFrame) {
+    if (!isInToyIframe()) {
       resolve(null);
       return;
     }
-    const reqId = `mf_rpc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const reqId = `mf_rpc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     let done = false;
     const finish = (val) => {
       if (done) return;
@@ -35,7 +72,7 @@ function requestToyRpc(payload, timeoutMs = 1800) {
     const onMsg = (e) => {
       if (e.source !== window.parent || !e.data || e.data.ns !== 'toy-sdk-rpc') return;
       if (e.data.type === 'response' && e.data.id === reqId) {
-        finish(e.data.payload?.ok ? e.data.payload.data : null);
+        finish(e.data);
       }
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
@@ -49,40 +86,56 @@ function requestToyRpc(payload, timeoutMs = 1800) {
 }
 
 /**
- * Step 1: Request Bilibili Toy user avatar & nickname permission.
- * Automatically reads real Bilibili profile inside Bilibili Toy, or returns clean Demo profile locally.
+ * Step 1: Request Bilibili Toy user avatar & nickname permission (`getUserProfile`).
+ * Verified against Bilibili `toy-host.js` (`sa()` returns `{ face, uname, toyOpenId }`).
  */
 export async function requestBiliProfileAuth(existingCustomNick = '') {
   const sdk = typeof window !== 'undefined' ? window.toy : null;
 
   const extractProfile = (raw) => {
-    const body = raw?.data && typeof raw.data === 'object' ? raw.data : raw;
-    if (!body || typeof body !== 'object') return null;
-    const nick = String(body.nickname || body.uname || body.name || '').trim();
+    if (!raw || typeof raw !== 'object') return null;
+    const inner = raw.data && typeof raw.data === 'object' ? raw.data : raw;
+    const body = inner.data && typeof inner.data === 'object' ? inner.data : inner;
+    const nick = String(body.uname || body.nickname || body.name || '').trim();
     if (!nick) return null;
+    const openId = String(body.toyOpenId || body.toy_open_id || '').trim();
+    if (openId) getOrCreateClientKey(openId);
     return {
-      nickname: nick.slice(0, 16),
-      avatarUrl: normalizeAvatarUrl(body.avatar || body.face || body.avatarUrl || null),
+      nickname: nick.slice(0, 18),
+      avatarUrl: normalizeAvatarUrl(body.face || body.avatar || body.avatarUrl || null),
       avatarEmoji: PRESET_AVATAR_EMOJIS[Math.floor(Math.random() * PRESET_AVATAR_EMOJIS.length)],
+      toyOpenId: openId,
       isBiliReal: true,
     };
   };
 
+  // 1. Try window.toy.getUserProfile() if injected directly
   if (sdk && typeof sdk.getUserProfile === 'function') {
     try {
       const res = await Promise.resolve(sdk.getUserProfile());
       const prof = extractProfile(res);
       if (prof) return prof;
-    } catch {
-      // fallback to RPC or Demo
+    } catch (err) {
+      if (err?.type === 'user_denied' || /denied/i.test(String(err?.message || ''))) {
+        return { denied: true };
+      }
     }
   }
 
-  const rpcRes = await requestToyRpc({ kind: 'getUserProfile' }, 1200);
-  const rpcProf = extractProfile(rpcRes);
-  if (rpcProf) return rpcProf;
+  // 2. Try official toy-host.js postMessage RPC (`kind: 'getUserProfile'`)
+  if (isInToyIframe()) {
+    const rpcEnvelope = await requestToyRpc({ kind: 'getUserProfile' }, 18000);
+    if (rpcEnvelope?.payload) {
+      if (rpcEnvelope.payload.ok && rpcEnvelope.payload.data) {
+        const prof = extractProfile(rpcEnvelope.payload.data);
+        if (prof) return prof;
+      } else if (rpcEnvelope.payload.errorType === 'user_denied') {
+        return { denied: true };
+      }
+    }
+  }
 
-  // Demo mode fallback when previewing outside Bilibili App / Toy host
+  // 3. Local Demo fallback when previewing outside Bilibili Toy
   const demoNames = ['猫巫的星海旅人', '小橘今天三连了', '银河漫游野生粉', '芝士猫薄荷'];
   const pickNick =
     (existingCustomNick || '').trim() ||
@@ -91,40 +144,178 @@ export async function requestBiliProfileAuth(existingCustomNick = '') {
     nickname: pickNick,
     avatarUrl: null,
     avatarEmoji: '🐱',
+    toyOpenId: '',
     isBiliReal: false,
   };
 }
 
 /**
- * Step 2: Verify whether the user follows UP主 @猫巫 (or trigger Bilibili Toy follow flow).
+ * Step 2: Check whether user follows UP主 @猫巫 (`mid: 89109687`) via `authorRelation`.
+ * If inside Bilibili App and NOT yet following, returns `{ verified: false, needFollowJump: true }`
+ * so the UI can jump straight to 猫巫's Bilibili Space!
  */
 export async function verifyAndFollowMaowu() {
   const sdk = typeof window !== 'undefined' ? window.toy : null;
-  if (sdk) {
+
+  const parseRelation = (raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    const top = raw.data && typeof raw.data === 'object' ? raw.data : raw;
+    if (top.status === 'unsupported' || top.status === 'unavailable') {
+      return { supported: false };
+    }
+    const d = top.data && typeof top.data === 'object' ? top.data : top;
+    if (
+      typeof d.following === 'boolean' ||
+      typeof d.isFollowed === 'boolean' ||
+      typeof d.followed === 'boolean' ||
+      typeof d.attribute === 'number'
+    ) {
+      const isFollowing = Boolean(
+        d.following === true ||
+          d.isFollowed === true ||
+          d.followed === true ||
+          d.attribute === 2 ||
+          d.attribute === 6
+      );
+      return { supported: true, following: isFollowing };
+    }
+    return null;
+  };
+
+  if (sdk && typeof sdk.getAuthorRelation === 'function') {
     try {
-      if (typeof sdk.followAuthor === 'function') {
-        await Promise.resolve(sdk.followAuthor());
-        return { verified: true, viaSdk: true };
-      }
-      if (typeof sdk.checkFollow === 'function') {
-        const res = await Promise.resolve(sdk.checkFollow());
-        if (res === true || res?.followed || res?.isFollowed) {
-          return { verified: true, viaSdk: true };
-        }
+      const res = await Promise.resolve(sdk.getAuthorRelation());
+      const parsed = parseRelation(res);
+      if (parsed?.supported) {
+        return parsed.following
+          ? { verified: true, viaSdk: true }
+          : { verified: false, needFollowJump: true };
       }
     } catch {
       // fallback below
     }
   }
 
-  await requestToyRpc({ kind: 'followAuthor' }, 900);
+  if (isInToyIframe()) {
+    const rpcEnvelope = await requestToyRpc({ kind: 'authorRelation' }, 12000);
+    if (rpcEnvelope?.payload?.ok && rpcEnvelope.payload.data) {
+      const parsed = parseRelation(rpcEnvelope.payload.data);
+      if (parsed?.supported) {
+        return parsed.following
+          ? { verified: true, viaSdk: true }
+          : { verified: false, needFollowJump: true };
+      }
+    }
+  }
+
+  // Outside Bilibili App (e.g. PC web / localhost Demo where authorRelation is unsupported)
   return { verified: true, viaSdk: false };
 }
 
 /**
- * Encodes a custom Fan Card into a compact shareable pass-code (MWP-...)
- * so friends can summon each other's custom cards even in static Demo mode!
+ * Navigates to @猫巫's Bilibili space (`mid: 89109687`) via official Toy SDK `navigate`.
  */
+export async function openMaowuBiliSpace() {
+  const sdk = typeof window !== 'undefined' ? window.toy : null;
+  if (sdk && typeof sdk.navigate === 'function') {
+    try {
+      await Promise.resolve(sdk.navigate({ type: 'space', id: MAOWU_BILI_MID }));
+      return;
+    } catch {
+      // fallback below
+    }
+  }
+  if (isInToyIframe()) {
+    await requestToyRpc({ kind: 'navigate', req: { type: 'space', id: MAOWU_BILI_MID } }, 3000);
+    return;
+  }
+  window.open(`https://space.bilibili.com/${MAOWU_BILI_MID}`, '_blank', 'noopener,noreferrer');
+}
+
+// ================= CLOUD POOL API CALLS (https://api.mowulemm.com/v1/million-fans) =================
+async function fetchJson(url, options = {}, timeoutMs = 6000) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      ...options,
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    const data = await res.json();
+    return res.ok ? data : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function cloudUpsertMyCard(cardPayload) {
+  const clientKey = getOrCreateClientKey();
+  const data = await fetchJson(`${CLOUD_API_BASE}/cards`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      clientKey,
+      nickname: cardPayload.nickname,
+      avatarUrl: cardPayload.avatarUrl || null,
+      avatarEmoji: cardPayload.avatarEmoji || '🐱',
+      rarity: cardPayload.rarity || 'R',
+      synergyTitle: cardPayload.synergyTitle || '猫巫星海旅人',
+      tags: cardPayload.tags || {},
+    }),
+  });
+  if (data?.ok && data.card) {
+    return { card: hydrateFanCardFields(data.card), totalCards: data.totalCards || 1 };
+  }
+  return null;
+}
+
+export async function cloudDrawRandomCard(excludeIds = []) {
+  const clientKey = getOrCreateClientKey();
+  const exParam = excludeIds.slice(-60).join(',');
+  const qs = `clientKey=${encodeURIComponent(clientKey)}&exclude=${encodeURIComponent(exParam)}`;
+  const data = await fetchJson(`${CLOUD_API_BASE}/draw?${qs}`);
+  if (data?.ok && data.card) {
+    return { card: hydrateFanCardFields(data.card), totalCards: data.totalCards || 0 };
+  }
+  return null;
+}
+
+export async function cloudLikeCard(cardId) {
+  const clientKey = getOrCreateClientKey();
+  return fetchJson(`${CLOUD_API_BASE}/like`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clientKey, cardId }),
+  });
+}
+
+export async function cloudLookupCardByCode(code) {
+  const clientKey = getOrCreateClientKey();
+  const qs = `code=${encodeURIComponent(code)}&clientKey=${encodeURIComponent(clientKey)}`;
+  const data = await fetchJson(`${CLOUD_API_BASE}/card?${qs}`);
+  if (data?.ok && data.card) {
+    return hydrateFanCardFields(data.card);
+  }
+  return null;
+}
+
+export async function cloudFetchLeaderboard(limit = 30) {
+  const clientKey = getOrCreateClientKey();
+  const qs = `limit=${limit}&clientKey=${encodeURIComponent(clientKey)}`;
+  const data = await fetchJson(`${CLOUD_API_BASE}/leaderboard?${qs}`);
+  if (data?.ok && Array.isArray(data.items)) {
+    return {
+      items: data.items.map((c) => hydrateFanCardFields(c)),
+      myCard: data.myCard ? hydrateFanCardFields(data.myCard) : null,
+      myRank: data.myRank || null,
+      totalCards: data.totalCards || 0,
+    };
+  }
+  return null;
+}
+
 export function encodePortableFanToken(card) {
   try {
     const payload = {
@@ -158,7 +349,7 @@ export function decodePortableFanToken(rawText) {
     if (!p || !p.n || !p.t) return null;
     return hydrateFanCardFields({
       id: p.i && /^MW-\d+$/.test(p.i) ? p.i : `MW-${1000 + Math.floor(Math.random() * 8999)}`,
-      nickname: String(p.n).slice(0, 16),
+      nickname: String(p.n).slice(0, 18),
       avatarUrl: null,
       avatarEmoji: p.e || '🐱',
       rarity: p.r || 'SR',

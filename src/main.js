@@ -127,7 +127,7 @@ function pulseMiniExpCard(rarityKey) {
   el.classList.add('card-pop');
 }
 
-function triggerDrawBatch(count = 1) {
+async function triggerDrawBatch(count = 1) {
   if (isAnimating || galleryMode) return;
   if (!store.hasSubmittedCard()) {
     sfx.playTap();
@@ -143,7 +143,7 @@ function triggerDrawBatch(count = 1) {
   }
   isAnimating = true;
 
-  const res = store.drawBatch(count);
+  const res = await store.drawBatchAsync();
   if (!res) {
     isAnimating = false;
     openResourceModal();
@@ -1304,10 +1304,14 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('btn-top-rank')?.addEventListener('click', () => {
+  document.getElementById('btn-top-rank')?.addEventListener('click', async () => {
     sfx.playTap();
     renderPopularityLeaderboard();
     rankModalEl?.classList.remove('hidden');
+    await store.refreshCloudLeaderboard();
+    if (!rankModalEl?.classList.contains('hidden')) {
+      renderPopularityLeaderboard();
+    }
   });
   document.getElementById('btn-close-rank')?.addEventListener('click', () => {
     sfx.playTap();

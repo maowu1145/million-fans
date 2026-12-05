@@ -1,7 +1,7 @@
 import { RARITIES } from '../data/packs.js';
 import { TAG_DIMENSIONS, formatFanShareCode } from '../data/fanTagsAndPool.js';
 import { createPixelIconDataUrl } from './cardArt.js';
-import { requestBiliProfileAuth, verifyAndFollowMaowu } from '../game/biliToyBridge.js';
+import { requestBiliProfileAuth, verifyAndFollowMaowu, openMaowuBiliSpace } from '../game/biliToyBridge.js';
 
 const TAG_STEP_PROMPTS = {
   gender: {
@@ -134,9 +134,15 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
     stageEl.querySelector('#btn-wiz-auth')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
-      btn.textContent = '正在读取档案…';
+      btn.textContent = '正在请求B站授权…';
       sfx.playTap();
       const prof = await requestBiliProfileAuth(store.state.biliAuth.nickname);
+      if (prof?.denied) {
+        btn.disabled = false;
+        btn.textContent = '重新授权读取B站头像与昵称 ▸';
+        onToast?.('需要授权读取头像与昵称才能生成你的专属粉丝卡哦～');
+        return;
+      }
       store.setBiliAuth(prof);
       sfx.playChargeStep(3);
       goToStep(1);
@@ -174,6 +180,9 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
         <button type="button" class="wiz-primary-btn" id="btn-wiz-follow">
           ${followed ? '已验证关注 · 开始挑选标签 ▸' : '验证已关注 @猫巫 · 下一步 ▸'}
         </button>
+        <button type="button" class="wiz-reroll-pill hidden" id="btn-wiz-jump-space" style="margin-top:4px">
+          ➕ 还没关注？点击前往 @猫巫 主页关注
+        </button>
       </div>
     `;
 
@@ -198,11 +207,24 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
       }
     });
 
+    stageEl.querySelector('#btn-wiz-jump-space')?.addEventListener('click', () => {
+      sfx.playTap();
+      openMaowuBiliSpace();
+    });
+
     stageEl.querySelector('#btn-wiz-follow')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
+      btn.textContent = '正在核验关注状态…';
       sfx.playTap();
-      await verifyAndFollowMaowu();
+      const rel = await verifyAndFollowMaowu();
+      if (!rel?.verified && rel?.needFollowJump) {
+        btn.disabled = false;
+        btn.textContent = '我已关注 · 点击重新验证 ▸';
+        stageEl.querySelector('#btn-wiz-jump-space')?.classList.remove('hidden');
+        onToast?.('✨ 检测到还未关注 @猫巫，请先点下方按钮去主页关注后再验证哦！');
+        return;
+      }
       store.setFollowedMaowu(true);
       sfx.playOrbBurst('SR', 2);
       goToStep(2);
@@ -334,16 +356,23 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
       renderRevealStep();
     });
 
-    stageEl.querySelector('#btn-wiz-submit')?.addEventListener('click', () => {
-      const res = store.submitMyCardToPool();
-      if (!res) return;
+    stageEl.querySelector('#btn-wiz-submit')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '正在同步至百万星海卡池…';
+      const res = await store.submitMyCardToPoolAsync();
+      if (!res) {
+        btn.disabled = false;
+        btn.textContent = '重试投递卡片 ▸';
+        return;
+      }
       const { card: saved, isFirstSubmit } = res;
       sfx.playOrbBurst(saved.rarity === 'UR' || saved.rarity === 'SSR' ? saved.rarity : 'SR', 3);
       const code = formatFanShareCode(saved);
       onToast?.(
         isFirstSubmit
-          ? `🎉 你的 ${saved.rarity} 粉丝卡 #${code} 已飞入百万星海！点击星球即可偶遇同好`
-          : `✨ 已保存你的专属粉丝卡 #${code}`
+          ? `🎉 你的 ${saved.rarity} 粉丝卡 #${code} 已存入云端百万卡池！点击星球即可偶遇同好`
+          : `✨ 已同步更新你的云端专属粉丝卡 #${code}`
       );
       overlayEl?.classList.add('hidden');
       onEnterPlanet?.();
