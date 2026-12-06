@@ -412,7 +412,7 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
       const code = formatFanShareCode(saved);
       onToast?.(
         isFirstSubmit
-          ? `🎉 你的 ${saved.rarity} 粉丝卡 #${code} 已存入云端百万卡池！点击星球即可偶遇同好`
+          ? `🎉 你的 ${saved.rarity} 粉丝卡 #${code} 已存入云端百万卡池！轻点猫巫即可偶遇同好`
           : `✨ 已同步更新你的云端专属粉丝卡 #${code}`
       );
       overlayEl?.classList.add('hidden');

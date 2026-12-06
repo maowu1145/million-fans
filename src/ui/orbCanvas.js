@@ -128,6 +128,8 @@ export class LuminousOrbCanvas {
     this.floatingTexts = [];
     this.vitalityTimer = 0;
     this.vitalityRarity = 'N';
+    this.evoFlashTimer = 0;
+    this._levelInitialized = false;
 
     // Orbiting stardust motes
     this.motes = Array.from({ length: 44 }, (_, i) => ({
@@ -146,7 +148,85 @@ export class LuminousOrbCanvas {
   }
 
   setWorldLevel(level) {
-    this.worldLevel = Math.max(0, Math.min(11, level));
+    const nextLv = Math.max(0, Math.min(11, level));
+    const prevLv = this.worldLevel;
+    const prevGroup = Math.floor(prevLv / 2);
+    const nextGroup = Math.floor(nextLv / 2);
+    this.worldLevel = nextLv;
+    if (this._levelInitialized && nextLv > prevLv) {
+      this.triggerEvolutionBurst(nextLv, nextGroup > prevGroup);
+    }
+    this._levelInitialized = true;
+  }
+
+  triggerEvolutionBurst(newLevel, isMajorMorph = true) {
+    const ox = this.cx + this.orbOffset.x;
+    const oy = this.cy + this.orbOffset.y;
+    const st = WORLD_STAGES[newLevel] || WORLD_STAGES[0];
+    this.evoFlashTimer = isMajorMorph ? 1.15 : 0.7;
+    this.orbScale = isMajorMorph ? 1.38 : 1.2;
+    this.flashAlpha = Math.max(this.flashAlpha, isMajorMorph ? 0.45 : 0.25);
+    this.flashColor = st.accent || '#FB7299';
+    this.shakeTime = Math.max(this.shakeTime, isMajorMorph ? 0.24 : 0.1);
+    this.vitalityTimer = Math.max(this.vitalityTimer, isMajorMorph ? 2.8 : 1.5);
+    this.vitalityRarity = newLevel >= 10 ? 'UR' : newLevel >= 6 ? 'SSR' : 'SR';
+
+    const evoCols = ['#FB7299', '#A855F7', '#FBBF24', '#38BDF8', '#FFFFFF'];
+    const rayCnt = isMajorMorph ? 16 : 10;
+    for (let r = 0; r < rayCnt; r++) {
+      this.rays.push({
+        x: ox,
+        y: oy,
+        angle: (Math.PI * 2 * r) / rayCnt,
+        spin: r % 2 === 0 ? 0.52 : -0.52,
+        length: 0,
+        maxLength: Math.max(this.width, this.height) * (isMajorMorph ? 0.62 : 0.42),
+        width: isMajorMorph ? 16 : 11,
+        life: 1,
+        decay: 1.05,
+        color: evoCols[r % evoCols.length],
+      });
+    }
+    for (let w = 0; w < (isMajorMorph ? 4 : 2); w++) {
+      this.shockwaves.push({
+        x: ox,
+        y: oy,
+        r: this.orbRadius * 0.45,
+        maxR: this.orbRadius * (2.6 + w * 0.65),
+        delay: w * 0.08,
+        age: 0,
+        duration: 0.65,
+        color: evoCols[w % evoCols.length],
+        lineWidth: 4.2,
+      });
+    }
+    for (let i = 0; i < (isMajorMorph ? 72 : 36); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 140 + Math.random() * 440;
+      this.particles.push({
+        x: ox,
+        y: oy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 40,
+        drag: 0.93,
+        size: i % 2 === 0 ? 6 : 3.8,
+        life: 1,
+        decay: 0.72 + Math.random() * 0.35,
+        color: evoCols[i % evoCols.length],
+        kind: i % 2 === 0 ? 'star' : 'comet',
+        twinklePhase: i,
+      });
+    }
+    this.floatingTexts.push({
+      x: ox,
+      y: oy - this.orbRadius * 1.25,
+      vy: -76,
+      text: isMajorMorph ? `✦ 猫巫超进化 · ${st.name}！✦` : `✦ 进阶 · ${st.name}！✦`,
+      color: st.accent || '#DB2777',
+      size: isMajorMorph ? 23 : 19,
+      life: 1,
+      decay: 0.65,
+    });
   }
 
   setMaxChargeTier(maxTier) {
@@ -265,7 +345,7 @@ export class LuminousOrbCanvas {
       }
       this.floatingTexts.push({
         x: ox, y: oy - this.orbRadius * 0.95,
-        vy: -64, text: `+${expGained} 活力`, color: '#0284C7', size: 18, life: 1, decay: 1.15,
+        vy: -64, text: `+${expGained} 魔力`, color: '#0284C7', size: 18, life: 1, decay: 1.15,
       });
       return;
     }
@@ -302,7 +382,7 @@ export class LuminousOrbCanvas {
       }
       this.floatingTexts.push({
         x: ox, y: oy - this.orbRadius * 1.05,
-        vy: -74, text: `✦ SR +${expGained} 活力！`, color: '#9333EA', size: 21, life: 1, decay: 0.95,
+        vy: -74, text: `✦ SR +${expGained} 魔力！`, color: '#9333EA', size: 21, life: 1, decay: 0.95,
       });
       return;
     }
@@ -344,7 +424,7 @@ export class LuminousOrbCanvas {
       }
       this.floatingTexts.push({
         x: ox, y: oy - this.orbRadius * 1.15,
-        vy: -84, text: `★ SSR 暴击 +${expGained} 活力！`, color: '#D97706', size: 25, life: 1, decay: 0.78,
+        vy: -84, text: `★ SSR 暴击 +${expGained} 魔力！`, color: '#D97706', size: 25, life: 1, decay: 0.78,
       });
       return;
     }
@@ -386,7 +466,7 @@ export class LuminousOrbCanvas {
     }
     this.floatingTexts.push({
       x: ox, y: oy - this.orbRadius * 1.22,
-      vy: -92, text: `✦ UR 神迹 +${expGained} 活力！！✦`, color: '#DB2777', size: 27, life: 1, decay: 0.65,
+      vy: -92, text: `✦ UR 神迹 +${expGained} 魔力！！✦`, color: '#DB2777', size: 27, life: 1, decay: 0.65,
     });
   }
 
@@ -436,8 +516,8 @@ export class LuminousOrbCanvas {
       this.cy = this.safeTop + usableH * 0.44;
       this.orbRadius = Math.min(126, Math.max(92, Math.min(this.width * 0.29, usableH * 0.175)));
     } else {
-      // Lowered comfortably into the natural one-handed thumb arc (~0.585 of usable height)
-      const ratio = usableH <= 685 ? 0.565 : 0.585;
+      // Centered comfortably for Pixel Maowu (loaf cat through full-height anime catgirl!)
+      const ratio = usableH <= 685 ? 0.535 : 0.55;
       this.cy = this.safeTop + usableH * ratio;
       this.orbRadius = Math.min(122, Math.max(90, Math.min(this.width * 0.285, usableH * 0.17)));
     }
@@ -513,7 +593,7 @@ export class LuminousOrbCanvas {
   isPointInOrb(x, y) {
     const dx = x - (this.cx + this.orbOffset.x);
     const dy = y - (this.cy + this.orbOffset.y);
-    return Math.hypot(dx, dy) <= this.orbRadius * 1.55;
+    return Math.abs(dx) <= this.orbRadius * 1.5 && Math.abs(dy) <= this.orbRadius * 1.9;
   }
 
   startCharge() {
@@ -1510,11 +1590,15 @@ export class LuminousOrbCanvas {
         ctx.fillRect(Math.round(mx - s / 2), Math.round(my - s / 2), s, s);
       }
 
-      // Crisp 64x64 Animated Minecraft + Pokémon Pixel Art World Sprite!
+      // Crisp Progressive Anthropomorphic Pixel Maowu Sprite (Lv.0 Loaf Cat -> Lv.11 Anime Catgirl)!
+      if (this.evoFlashTimer > 0) {
+        this.evoFlashTimer = Math.max(0, this.evoFlashTimer - dt);
+      }
       const vitBoost = this.vitalityTimer > 0 ? 1 + Math.sin(this.time * 22) * 0.045 : 1;
-      const vitTime = this.vitalityTimer > 0 ? this.time * 2.4 : this.time;
+      const vitTime = this.vitalityTimer > 0 ? this.time * 2.1 : this.time;
       const pixelDisplaySize = Math.round(this.orbRadius * 2.35 * this.orbScale * vitBoost);
-      this.pixelWorld.draw(ctx, ox, oy, pixelDisplaySize, this.worldLevel, vitTime);
+      const evoFlashAlpha = this.evoFlashTimer > 0 ? Math.sin(Math.min(1, this.evoFlashTimer) * Math.PI) * 0.85 : 0;
+      this.pixelWorld.draw(ctx, ox, oy, pixelDisplaySize, this.worldLevel, vitTime, evoFlashAlpha);
 
       // High-tier (SR / SSR / UR) temporary Planet Vitality Overdrive Aura Rings!
       if (this.vitalityTimer > 0) {

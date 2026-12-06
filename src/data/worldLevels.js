@@ -2,26 +2,26 @@ export const COINS_PER_DRAW = 200;
 export const MAX_COINS_PER_MIN = 2000;
 
 export const CARD_EXP_MAP = {
-  N: 25,
-  R: 55,
-  SR: 140,
-  SSR: 420,
+  N: 30,
+  R: 65,
+  SR: 160,
+  SSR: 450,
   UR: 1200,
 };
 
 export const WORLD_STAGES = [
-  { level: 0, name: '初遇微星', subtitle: '猫巫星海的第一缕微光', minExp: 0, accent: '#64748B', coinsPerMin: 0 },
-  { level: 1, name: '同频星核', subtitle: '粉丝电波汇聚点亮温暖核心', minExp: 800, accent: '#F97316', coinsPerMin: 0 },
-  { level: 2, name: '星语大气', subtitle: '漂浮着百万句问候的蔚蓝气晕', minExp: 2000, accent: '#00AEEC', coinsPerMin: 0 },
-  { level: 3, name: '心愿星海', subtitle: '澄澈愿望海漫过整颗星球', minExp: 4200, accent: '#2563EB', coinsPerMin: 30 },
-  { level: 4, name: '猫薄荷绿洲', subtitle: '翡翠大陆苏醒 · 守护伴月入轨', minExp: 7500, accent: '#10B981', coinsPerMin: 60 },
-  { level: 5, name: '万家灯火城', subtitle: '每一盏灯都是一位远方的同好', minExp: 12000, accent: '#F59E0B', coinsPerMin: 100 },
-  { level: 6, name: '羁绊星环', subtitle: '同城与同星座羁绊化作璀璨冰环', minExp: 18500, accent: '#8B5CF6', coinsPerMin: 160 },
-  { level: 7, name: '双星奇遇', subtitle: '金色伴星与蔚蓝主星温暖相伴', minExp: 27000, accent: '#EC4899', coinsPerMin: 240 },
-  { level: 8, name: '百万引力系', subtitle: '恒星耀斑点燃 · 众星环轨共舞', minExp: 38000, accent: '#FBBF24', coinsPerMin: 340 },
-  { level: 9, name: '流星许愿带', subtitle: '五行星与许愿彗星划破天际', minExp: 52000, accent: '#38BDF8', coinsPerMin: 460 },
-  { level: 10, name: '梦幻猫巫星云', subtitle: '七彩创生星云温柔拥抱群星', minExp: 70000, accent: '#A855F7', coinsPerMin: 600 },
-  { level: 11, name: '百万璀璨星河', subtitle: '终极形态 · 100万颗星共同闪耀的宇宙', minExp: 92000, accent: '#FB7299', coinsPerMin: 800 },
+  { level: 0, stageGroup: 1, name: '眠眠猫团子', subtitle: '幼年期 I · 揣手打呼噜的原初猫巫团子', minExp: 0, accent: '#64748B', coinsPerMin: 0 },
+  { level: 1, stageGroup: 1, name: '暖梦奶牛猫', subtitle: '幼年期 II · 胸前粉蝴蝶结泛起温暖梦光', minExp: 120, accent: '#F472B6', coinsPerMin: 0 },
+  { level: 2, stageGroup: 2, name: '星眸小灵猫', subtitle: '成长期 I · 睁开璀璨星光眼乖巧坐起！', minExp: 320, accent: '#00AEEC', coinsPerMin: 0 },
+  { level: 3, stageGroup: 2, name: '祈愿警长猫', subtitle: '成长期 II · 头顶愿星闪耀，双星伴尾轻摇', minExp: 680, accent: '#3B82F6', coinsPerMin: 30 },
+  { level: 4, stageGroup: 3, name: '见习双足猫巫', subtitle: '拟人兽期 I · 双脚站立！戴上魔女帽挥动星杖', minExp: 1250, accent: '#8B5CF6', coinsPerMin: 60 },
+  { level: 5, stageGroup: 3, name: '星披风小猫导', subtitle: '拟人兽期 II · 脚下点亮奥术猫爪魔法阵', minExp: 2100, accent: '#A855F7', coinsPerMin: 100 },
+  { level: 6, stageGroup: 4, name: 'Q版猫娘学徒', subtitle: '初具人形 I · 化作二头身挑染白刘海小猫娘！', minExp: 3300, accent: '#EC4899', coinsPerMin: 160 },
+  { level: 7, stageGroup: 4, name: '星糖小猫魔女', subtitle: '初具人形 II · 糖果星环萦绕，裙摆随风轻舞', minExp: 4900, accent: '#F59E0B', coinsPerMin: 240 },
+  { level: 8, stageGroup: 5, name: '星辉猫娘魔导', subtitle: '完全体 I · 抽条成长为五头身长发魔法少女！', minExp: 7000, accent: '#06B6D4', coinsPerMin: 340 },
+  { level: 9, stageGroup: 5, name: '秘典幻月猫巫', subtitle: '完全体 II · 浮空魔导书共鸣，双层星阵流转', minExp: 9800, accent: '#6366F1', coinsPerMin: 460 },
+  { level: 10, stageGroup: 6, name: '天选猫娘大魔女', subtitle: '究极体 I · 双马尾二次元美少女猫巫华丽降临！', minExp: 13500, accent: '#D946EF', coinsPerMin: 600 },
+  { level: 11, stageGroup: 6, name: '百万星海·猫娘猫巫', subtitle: '究极体 II · 终极觉醒！百万同好星光加冕女神态', minExp: 18500, accent: '#FB7299', coinsPerMin: 800 },
 ];
 
 export function getWorldProgress(totalExp) {

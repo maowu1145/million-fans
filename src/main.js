@@ -94,7 +94,7 @@ const orbCanvas = new LuminousOrbCanvas(document.getElementById('orb-canvas'), {
     const maxLv = store.getWorldStatus().level;
     if (maxLv <= 0) {
       sfx.playTap();
-      showEvolutionBanner('升级星海星球后即可左右滑动切换已解锁形态！');
+      showEvolutionBanner('喂养下方卡片让猫巫进化后，即可左右滑动切换猫团子与猫娘形态！');
       return;
     }
     displayedWorldLevel = (displayedWorldLevel + dir + (maxLv + 1)) % (maxLv + 1);
@@ -138,7 +138,7 @@ async function triggerDrawBatch(count = 1) {
   if (store.getRemainingDraws() < count) {
     sfx.playTap();
     openResourceModal();
-    showEvolutionBanner('✨ 偶遇次数已用完！注入下方卡片升级星球（+20次/级）或领成就可继续偶遇');
+    showEvolutionBanner('✨ 偶遇次数已用完！长按下方卡片喂养猫巫进化（+20次/级）或领成就可继续偶遇');
     return;
   }
   isAnimating = true;
@@ -883,7 +883,7 @@ function closeGalleryWithAnimation() {
     pendingStepAfterReveal = null;
     setTutorialStep(nextStep);
     setTimeout(() => {
-      if (nextStep === 'tap_orb_2') showOrbGuide('再点击一次星球，偶遇下一位猫巫同好');
+      if (nextStep === 'tap_orb_2') showOrbGuide('再轻点一次猫巫，偶遇下一位猫巫同好');
       else if (nextStep === 'feed_card') showFeedGuide();
     }, 440);
   }
@@ -930,9 +930,11 @@ function renderWorldModal() {
     const isCurrent = status.level === st.level;
     const row = document.createElement('div');
     row.className = `rank-row${isCurrent ? ' is-me' : ''}${unlocked ? '' : ' stage-row-locked'}`;
+    const spriteUrl = `./src/assets/maowu/stage${st.stageGroup || Math.min(6, Math.floor(st.level / 2) + 1)}.png`;
     row.innerHTML = `
       <div class="rank-row-left">
         <div class="rank-medal" style="color:${st.accent}">Lv.${st.level}</div>
+        <img src="${spriteUrl}" alt="" style="width:34px;height:34px;object-fit:contain;image-rendering:pixelated;flex-shrink:0" />
         <div>
           <div class="rank-name">${st.name}</div>
           <div class="rank-meta">${st.subtitle}</div>
@@ -1086,7 +1088,7 @@ function renderResourceModal() {
     <div class="follow-maowu-card">
       <div class="follow-maowu-count">当前剩余偶遇 <b>${remaining}</b> 次</div>
       <div class="follow-maowu-title">猫巫星海能量补给站</div>
-      <div class="follow-maowu-desc">点击下方收集到的星光卡点亮星球，<b>星球每升 1 级送 +20 次偶遇</b>；也可领取一次今日星海补给！</div>
+      <div class="follow-maowu-desc">长按下方收集到的经验卡喂养猫巫进化，<b>猫巫每升 1 级送 +20 次偶遇</b>（还能一步步进化成二次元美少女猫娘！）；也可领取今日补给：</div>
       <button type="button" class="follow-maowu-btn" id="btn-free-refill">✨ 领取星海能量补给（+15 次）</button>
     </div>
   `;
@@ -1117,7 +1119,7 @@ function consumeOneExpCard(rarityKey) {
     orbCanvas.setWorldLevel(res.newLevel);
     sfx.playOrbBurst(res.newLevel >= 10 ? 'UR' : res.newLevel >= 6 ? 'SSR' : 'SR', 3);
     orbCanvas.triggerBurst(res.newLevel >= 10 ? 'UR' : res.newLevel >= 6 ? 'SSR' : 'SR', 2);
-    showEvolutionBanner(`✨ 星海升级：Lv.${res.newLevel} · ${res.newStage.name} · 奖励 +${res.levelUpDraws} 次偶遇！`);
+    showEvolutionBanner(`✨ 猫巫进化：Lv.${res.newLevel} · ${res.newStage.name} · 奖励 +${res.levelUpDraws} 次偶遇！`);
   } else {
     sfx.playFeedRarity?.(rarityKey);
   }
@@ -1266,9 +1268,9 @@ function bindEvents() {
     orbCanvas.setOrbVisible(true);
     updateTopAndBag();
     if (tutorialStep === 'tap_orb_1') {
-      showOrbGuide('点击中间的星球，偶遇第一位猫巫百万同好！');
+      showOrbGuide('轻点中间的猫巫，偶遇第一位百万同好！');
     } else if (tutorialStep === 'tap_orb_2') {
-      showOrbGuide('再点击一次星球，偶遇下一位猫巫同好');
+      showOrbGuide('再轻点一次猫巫，偶遇下一位猫巫同好');
     } else if (tutorialStep === 'feed_card') {
       showFeedGuide();
     }
@@ -1490,7 +1492,7 @@ function bindEvents() {
           pendingStepAfterReveal = null;
           setTutorialStep(nextStep);
           setTimeout(() => {
-            if (nextStep === 'tap_orb_2') showOrbGuide('再点击一次星球，偶遇下一位猫巫同好');
+            if (nextStep === 'tap_orb_2') showOrbGuide('再轻点一次猫巫，偶遇下一位猫巫同好');
             else if (nextStep === 'feed_card') showFeedGuide();
           }, 300);
         }
