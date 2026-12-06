@@ -9,15 +9,15 @@
  */
 
 const STAGE_SPRITE_URLS = [
-  './src/assets/maowu/stage1.png?v=3',
-  './src/assets/maowu/stage2.png?v=3',
-  './src/assets/maowu/stage3.png?v=3',
-  './src/assets/maowu/stage4.png',
-  './src/assets/maowu/stage5.png',
-  './src/assets/maowu/stage6.png',
+  './src/assets/maowu/stage1.png?v=4',
+  './src/assets/maowu/stage2.png?v=4',
+  './src/assets/maowu/stage3.png?v=4',
+  './src/assets/maowu/stage4.png?v=4',
+  './src/assets/maowu/stage5.png?v=4',
+  './src/assets/maowu/stage6.png?v=4',
 ];
 
-const STAGE_HEIGHT_MULTS = [0.82, 0.92, 1.08, 1.34, 1.46, 1.68];
+const STAGE_HEIGHT_MULTS = [0.82, 0.92, 1.08, 1.32, 1.46, 1.62];
 
 export class PixelWorldRenderer {
   constructor() {
@@ -211,18 +211,16 @@ export class PixelWorldRenderer {
       ctx.restore();
     }
 
-    // 2. Ground shadow / perspective magic circle for Stages 1..5 (Stage 6 already stands on a 6-card circle!)
-    if (stageIdx < 5) {
-      this._drawGroundMagicCircle(
-        ctx,
-        cx,
-        footY,
-        Math.max(46, drawW * 0.54),
-        Math.max(14, drawW * 0.17),
-        clampedLv,
-        time
-      );
-    }
+    // 2. Ground shadow / perspective magic circle across all stages!
+    this._drawGroundMagicCircle(
+      ctx,
+      cx,
+      stageIdx === 5 ? footY - drawH * 0.08 : footY,
+      Math.max(48, drawW * (stageIdx === 5 ? 0.62 : 0.54)),
+      Math.max(15, drawW * (stageIdx === 5 ? 0.21 : 0.17)),
+      clampedLv,
+      time
+    );
 
     // 3. Draw Crisp Pixel-Art Maowu Sprite (anchored around center-bottom so feet stay grounded while breathing!)
     ctx.save();

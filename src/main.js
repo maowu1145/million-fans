@@ -538,51 +538,53 @@ expCardBarWrapEl?.addEventListener('pointerdown', () => {
   }
 });
 
+const trioDrawStageEl = document.getElementById('trio-draw-stage');
 const rarityGuessDockEl = document.getElementById('rarity-guess-dock');
 let revealGuessPending = false;
 let lastGuessVerdict = null;
 
-const GUESS_TIER_SHORT = {
-  N: '初遇',
-  R: '常驻',
-  SR: '铁杆',
-  SSR: '璀璨',
-  UR: '天选',
-};
+function buildTrioCardSlotHtml(card, idx) {
+  const r = RARITIES[card.rarity] || RARITIES.R;
+  const fallbackPixelUrl = createPixelIconDataUrl(card.avatarEmoji || card.icon || '🐱');
+  const avSrc = card.avatarUrl || fallbackPixelUrl;
+  const simPct = typeof card.similarityPct === 'number' ? card.similarityPct : 60;
+  const roman = ['I', 'II', 'III'][idx] || 'I';
+  const emblemUrl = createPixelIconDataUrl('🐱');
+  const topChips = (card.chipList || []).slice(0, 2).join(' · ');
 
-function renderRarityGuessDock(card) {
-  if (!rarityGuessDockEl) return;
-  const streak = store.state.judgeStreak || 0;
-  const best = store.state.bestJudgeStreak || 0;
-  const clue = card.radarClue || '🔮 猫巫雷达：仔细观察 TA 的自称与标签，猜猜真实稀有度！';
+  return `
+    <div class="trio-card-slot pre-deal" data-idx="${idx}">
+      <div class="trio-flip-inner">
+        <!-- FACE-DOWN MYSTERY TAROT BACK -->
+        <button type="button" class="trio-face trio-face-back" data-pick-idx="${idx}" aria-label="选择第 ${idx + 1} 张盲盒卡">
+          <div class="trio-back-frame">
+            <span class="trio-back-num">NO.${roman}</span>
+            <div class="trio-back-crest">
+              <img src="${emblemUrl}" alt="" />
+            </div>
+            <span class="trio-back-title">星海盲盒</span>
+            <span class="trio-back-cta">点击选这张 ▸</span>
+          </div>
+        </button>
 
-  const btnsHtml = RARITY_ORDER.map((rKey) => {
-    const r = RARITIES[rKey];
-    return `
-      <button type="button" class="rg-tier-btn rg-${rKey}" data-guess="${rKey}" style="--rg-col:${r.color}">
-        <span class="rg-tier-key">${rKey}</span>
-        <span class="rg-tier-sub">${GUESS_TIER_SHORT[rKey]}</span>
-      </button>
-    `;
-  }).join('');
-
-  rarityGuessDockEl.innerHTML = `
-    <div class="rg-head-row">
-      <span class="rg-prompt">👁️ 猜对 TA 的真实等级即可收服卡片！</span>
-      <span class="rg-streak-pill">🔥 连胜 ${streak}${best > 0 ? ` · 最高 ${best}` : ''}</span>
+        <!-- REVEALED FELLOW FAN FRONT -->
+        <div class="trio-face trio-face-front rarity-${card.rarity}" style="--tr-col:${r.color}">
+          <div class="trio-role-tag hidden"></div>
+          <div class="trio-front-top">
+            <span class="trio-tier-pill" style="background:${r.color}">${r.key}</span>
+            <span class="trio-tier-name" style="color:${r.color}">${r.label}</span>
+          </div>
+          <div class="trio-av-box" style="border-color:${r.color}">
+            <img class="trio-av-img${card.avatarUrl ? ' is-photo' : ''}" src="${avSrc}" data-fallback="${fallbackPixelUrl}" alt="" />
+          </div>
+          <div class="trio-nick">${card.nickname || card.title}</div>
+          <div class="trio-sim-pill">🎯 相似度 <b>${simPct}%</b></div>
+          <div class="trio-mini-tags">${topChips || card.region || '星海同好'}</div>
+          <div class="trio-honor-line">${card.honorSummary || card.fanBadge || '猫巫同好'}</div>
+        </div>
+      </div>
     </div>
-    <div class="rg-clue-box">${clue}</div>
-    <div class="rg-btn-row">${btnsHtml}</div>
   `;
-  rarityGuessDockEl.classList.remove('hidden');
-
-  rarityGuessDockEl.querySelectorAll('.rg-tier-btn').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!revealGuessPending) return;
-      handleRarityGuess(card, btn.dataset.guess);
-    });
-  });
 }
 
 function exitRevealToMaowu(likeTargetCard = null, gainedRarity = null) {
@@ -594,6 +596,7 @@ function exitRevealToMaowu(likeTargetCard = null, gainedRarity = null) {
   } else {
     sfx.playTap();
   }
+  trioDrawStageEl?.classList.add('hidden');
   rarityGuessDockEl?.classList.add('hidden');
   revealGuessPending = false;
   galleryOverlayEl.classList.add('hidden');
@@ -605,78 +608,128 @@ function exitRevealToMaowu(likeTargetCard = null, gainedRarity = null) {
   updateTopAndBag();
 }
 
-function handleRarityGuess(card, guessedRarity) {
+function renderTrioPrePickDock() {
+  if (!rarityGuessDockEl) return;
+  const streak = store.state.judgeStreak || 0;
+  const best = store.state.bestJudgeStreak || 0;
+  rarityGuessDockEl.innerHTML = `
+    <div class="rg-head-row">
+      <span class="rg-prompt">🃏 三选一翻牌：选中<b>全场最高等级</b>（含并列）才能收服！</span>
+      <span class="rg-streak-pill">🔥 连中 ${streak}${best > 0 ? ` · 最高 ${best}` : ''}</span>
+    </div>
+    <div class="rg-clue-box" style="text-align:center">✨ 请从上方 3 张盲盒卡中钦点 1 张，3 张将同时翻开揭晓等级！</div>
+  `;
+  rarityGuessDockEl.classList.remove('hidden');
+}
+
+function handleTrioPick(pickedIdx) {
+  if (!revealGuessPending) return;
   revealGuessPending = false;
-  const verdict = store.submitRarityGuess(card.id, guessedRarity);
+
+  const verdict = store.pickTrioCard(pickedIdx);
   if (!verdict) return;
   lastGuessVerdict = verdict;
 
-  const activeSlot = carouselStageEl.querySelector('.carousel-slot.active');
-  if (activeSlot) {
-    activeSlot.innerHTML = '';
-    const unsealedEl = buildArtCard(verdict.card, {
-      isNew: verdict.correct && verdict.isNew,
-      isMystery: false,
-      missedStamp: !verdict.correct,
-    });
-    unsealedEl.classList.add('card-unseal-pop');
-    activeSlot.appendChild(unsealedEl);
+  const slotEls = Array.from(trioDrawStageEl.querySelectorAll('.trio-card-slot'));
+  const pickedSlotEl = slotEls[pickedIdx];
+
+  // 1. Flip player's chosen card IMMEDIATELY!
+  sfx.playCardDeal(0);
+  if (pickedSlotEl) {
+    pickedSlotEl.classList.add('is-picked', 'is-flipped');
   }
 
-  const trueR = RARITIES[verdict.trueRarity] || RARITIES.R;
-  if (verdict.correct) {
-    sfx.playOrbBurst(verdict.trueRarity, 3);
-    orbCanvas.triggerBurst(verdict.trueRarity, 3);
+  // 2. Flip the other 2 unchosen cards right after (170ms) for dramatic comparison!
+  setTimeout(() => {
+    sfx.playCardDeal(1);
+    slotEls.forEach((el, idx) => {
+      const c = verdict.trio[idx];
+      const rank = Math.max(0, RARITY_ORDER.indexOf(c.rarity));
+      const isMax = rank === verdict.maxRank;
+      el.classList.add('is-flipped');
+      if (idx !== pickedIdx) el.classList.add('is-unpicked');
+      if (isMax) el.classList.add('is-max-tier');
+      if (idx === pickedIdx) {
+        el.classList.add(verdict.won ? 'is-picked-win' : 'is-picked-lose');
+      }
 
-    const bonusParts = [];
-    if (verdict.expCardsGranted > 1) bonusParts.push(`经验卡 ×${verdict.expCardsGranted}`);
-    if (verdict.streakBonusDraws > 0) bonusParts.push(`🎁 ${verdict.streak}连胜奖 +${verdict.streakBonusDraws}次偶遇`);
-    const bonusTxt = bonusParts.length > 0 ? `（${bonusParts.join(' · ')}）` : '';
+      const roleTag = el.querySelector('.trio-role-tag');
+      if (roleTag) {
+        if (idx === pickedIdx && verdict.won) {
+          roleTag.textContent = '👑 选中最高·已收服';
+          roleTag.className = 'trio-role-tag is-win-tag';
+        } else if (idx === pickedIdx && !verdict.won) {
+          roleTag.textContent = '★ 你的选择';
+          roleTag.className = 'trio-role-tag is-pick-tag';
+        } else if (isMax) {
+          roleTag.textContent = '👑 本轮最高阶';
+          roleTag.className = 'trio-role-tag is-max-tag';
+        }
+      }
 
-    rarityGuessDockEl.innerHTML = `
-      <div class="rg-verdict-box is-win">
-        <div class="rg-verdict-title">🎉 眼力神准！成功收服【${trueR.key} · ${trueR.label}】${bonusTxt}</div>
-        <div class="rg-verdict-sub">🔥 当前 ${verdict.streak} 连胜 · 真实资历：${verdict.card.honorSummary || verdict.card.fanBadge}</div>
-        <div class="rg-action-row">
-          <button type="button" class="rg-act-btn is-like" id="btn-rg-like-next">💖 贴贴同好并收下</button>
-          <button type="button" class="rg-act-btn is-next" id="btn-rg-just-next">收入名册 · 继续 ▸</button>
+      // Allow tapping any revealed card to inspect full luxury card zoom!
+      el.addEventListener('click', () => {
+        openAlbumCardZoom(c);
+      });
+    });
+
+    const pickedR = RARITIES[verdict.pickedCard.rarity] || RARITIES.R;
+    const maxR = RARITIES[verdict.maxRarity] || RARITIES.SR;
+
+    if (verdict.won) {
+      sfx.playOrbBurst(verdict.pickedCard.rarity, 3);
+      orbCanvas.triggerBurst(verdict.pickedCard.rarity, 3);
+
+      const bonusParts = [];
+      if (verdict.expCardsGranted > 1) bonusParts.push(`魔力卡 ×${verdict.expCardsGranted}`);
+      if (verdict.streakBonusDraws > 0) bonusParts.push(`🎁 ${verdict.streak}连中奖 +${verdict.streakBonusDraws}次`);
+      const bonusTxt = bonusParts.length > 0 ? `（${bonusParts.join(' · ')}）` : '';
+
+      rarityGuessDockEl.innerHTML = `
+        <div class="rg-verdict-box is-win">
+          <div class="rg-verdict-title">🎉 手气绝佳！抽中本轮最高阶【${pickedR.key} · ${pickedR.label}】${bonusTxt}</div>
+          <div class="rg-verdict-sub">已将「${verdict.pickedCard.nickname}」收入名册 · 点上方卡片可看大图 · 🔥 ${verdict.streak} 连中</div>
+          <div class="rg-action-row">
+            <button type="button" class="rg-act-btn is-like" id="btn-rg-like-next">💖 贴贴TA并收下</button>
+            <button type="button" class="rg-act-btn is-next" id="btn-rg-just-next">收入名册 · 再抽 ▸</button>
+          </div>
         </div>
-      </div>
-    `;
-    rarityGuessDockEl.querySelector('#btn-rg-like-next')?.addEventListener('click', () => {
-      exitRevealToMaowu(verdict.card, verdict.trueRarity);
-    });
-    rarityGuessDockEl.querySelector('#btn-rg-just-next')?.addEventListener('click', () => {
-      exitRevealToMaowu(null, verdict.trueRarity);
-    });
+      `;
+      rarityGuessDockEl.querySelector('#btn-rg-like-next')?.addEventListener('click', () => {
+        exitRevealToMaowu(verdict.pickedCard, verdict.pickedCard.rarity);
+      });
+      rarityGuessDockEl.querySelector('#btn-rg-just-next')?.addEventListener('click', () => {
+        exitRevealToMaowu(null, verdict.pickedCard.rarity);
+      });
 
-    if (tutorialStep === 'tap_orb_1' || tutorialStep === 'swipe_1') {
-      setTutorialStep('feed_card');
+      if (tutorialStep === 'tap_orb_1' || tutorialStep === 'swipe_1') {
+        setTutorialStep('feed_card');
+      }
+    } else {
+      sfx.playTap();
+      const breakTxt = verdict.prevStreak >= 2 ? `（${verdict.prevStreak} 连中中断）` : '';
+      rarityGuessDockEl.innerHTML = `
+        <div class="rg-verdict-box is-miss">
+          <div class="rg-verdict-title">💦 惜败！你选了 ${pickedR.key}，旁边藏着 <b style="color:${maxR.color}">${maxR.key} · ${maxR.label}</b> ${breakTxt}</div>
+          <div class="rg-verdict-sub">须选中本轮最高等级（含并列第一）才能收服卡片 · 点上方卡片可看详情</div>
+          <div class="rg-action-row">
+            <button type="button" class="rg-act-btn is-miss-next" id="btn-rg-miss-next">😣 差一点点 · 再点猫巫抽一轮 ▸</button>
+          </div>
+        </div>
+      `;
+      rarityGuessDockEl.querySelector('#btn-rg-miss-next')?.addEventListener('click', () => {
+        exitRevealToMaowu(null, null);
+      });
     }
-  } else {
-    sfx.playTap();
-    const breakTxt = verdict.prevStreak >= 2 ? `（${verdict.prevStreak} 连胜中断）` : '';
-    rarityGuessDockEl.innerHTML = `
-      <div class="rg-verdict-box is-miss">
-        <div class="rg-verdict-title">💦 猜错啦！你猜了 ${verdict.guessedRarity}，其实 TA 是 <b style="color:${trueR.color}">${trueR.key} · ${trueR.label}</b> ${breakTxt}</div>
-        <div class="rg-verdict-sub">真实资历：${verdict.card.honorSummary || verdict.card.fanBadge} · 卡片溜回星海啦</div>
-        <div class="rg-action-row">
-          <button type="button" class="rg-act-btn is-miss-next" id="btn-rg-miss-next">😣 记住了 · 再点猫巫挑战下一位 ▸</button>
-        </div>
-      </div>
-    `;
-    rarityGuessDockEl.querySelector('#btn-rg-miss-next')?.addEventListener('click', () => {
-      exitRevealToMaowu(null, null);
-    });
-  }
-  updateTopAndBag();
+    updateTopAndBag();
+  }, 170);
 }
 
-// ================= REVEAL & FELLOW FAN ROSTER FLOW =================
+// ================= 3-CARD PICK-ONE REVEAL FLOW =================
 function openRevealFlow(items) {
   galleryMode = 'reveal';
   galleryItems = items;
-  revealedCount = 1;
+  revealedCount = items.length;
   galleryIndex = 0;
   lastRevealAdvanceAt = performance.now();
   revealGuessPending = true;
@@ -690,49 +743,42 @@ function openRevealFlow(items) {
   galleryEmptyEl.classList.add('hidden');
   galleryActionsEl.classList.add('hidden');
   backOrbBtnEl.classList.add('hidden');
-
+  carouselStageEl.classList.add('hidden');
   carouselStageEl.innerHTML = '';
-  carouselStageEl.classList.remove('hidden');
-  galleryOverlayEl.classList.remove('hidden');
 
-  appendRevealedCardSlot(0);
-  if (items[0]?.card) {
-    renderRarityGuessDock(items[0].card);
+  const trioCards = items.map((it) => it.card);
+  if (trioDrawStageEl) {
+    trioDrawStageEl.innerHTML = `<div class="trio-grid">${trioCards
+      .map((c, idx) => buildTrioCardSlotHtml(c, idx))
+      .join('')}</div>`;
+    trioDrawStageEl.classList.remove('hidden');
+
+    trioDrawStageEl.querySelectorAll('.trio-av-img').forEach((img) => {
+      img.addEventListener('error', () => {
+        img.classList.remove('is-photo');
+        if (img.dataset.fallback) img.src = img.dataset.fallback;
+      });
+    });
+
+    trioDrawStageEl.querySelectorAll('.trio-card-slot').forEach((slotEl, i) => {
+      setTimeout(() => {
+        slotEl.classList.remove('pre-deal');
+        sfx.playCardDeal(i);
+      }, i * 70);
+    });
+
+    trioDrawStageEl.querySelectorAll('.trio-face-back').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.pickIdx || 0);
+        handleTrioPick(idx);
+      });
+    });
   }
+
+  galleryOverlayEl.classList.remove('hidden');
+  renderTrioPrePickDock();
   dismissOrbGuide();
-}
-
-function appendRevealedCardSlot(idx) {
-  const item = galleryItems[idx];
-  const slot = document.createElement('div');
-  slot.className = 'carousel-slot pre-deal';
-  slot.dataset.index = String(idx);
-  slot.appendChild(buildArtCard(item.card, { isNew: item.isNew, isMystery: true }));
-
-  carouselStageEl.appendChild(slot);
-  galleryIndex = idx;
-  updateRevealCarouselPositions();
-
-  requestAnimationFrame(() => {
-    slot.classList.remove('pre-deal');
-    slot.classList.add('just-dealt');
-    sfx.playCardDeal(idx);
-    setTimeout(() => slot.classList.remove('just-dealt'), 400);
-  });
-}
-
-function updateRevealCarouselPositions() {
-  const slots = carouselStageEl.querySelectorAll('.carousel-slot');
-  const posClasses = ['active', 'prev-1', 'next-1', 'prev-2', 'next-2', 'prev-3', 'next-3', 'far-prev', 'far-next'];
-  slots.forEach((slot, idx) => {
-    slot.classList.remove(...posClasses);
-    const d = idx - galleryIndex;
-    if (d === 0) slot.classList.add('active');
-    else if (d === -1) slot.classList.add('prev-1');
-    else if (d === 1) slot.classList.add('next-1');
-    else if (d < 0) slot.classList.add('far-prev');
-    else slot.classList.add('far-next');
-  });
 }
 
 function advanceRevealOrCollect() {
@@ -783,6 +829,7 @@ function openBackpackGallery() {
   sfx.playTap();
   stopHoldFeed();
   revealGuessPending = false;
+  trioDrawStageEl?.classList.add('hidden');
   rarityGuessDockEl?.classList.add('hidden');
   expCardBarWrapEl.classList.add('hidden');
   orbCanvas.setOrbVisible(false);
@@ -1048,6 +1095,7 @@ function prevCard() {
 
 function closeGalleryWithAnimation() {
   if (!galleryMode || isAnimating || revealGuessPending) return;
+  trioDrawStageEl?.classList.add('hidden');
   rarityGuessDockEl?.classList.add('hidden');
   dismissSwipeGuide();
   if (galleryMode === 'reveal' && pendingStepAfterReveal) {
@@ -1103,7 +1151,7 @@ function renderWorldModal() {
     const row = document.createElement('div');
     row.className = `rank-row${isCurrent ? ' is-me' : ''}${unlocked ? '' : ' stage-row-locked'}`;
     const gIdx = st.stageGroup || Math.min(6, Math.floor(st.level / 2) + 1);
-    const spriteUrl = `./src/assets/maowu/stage${gIdx}.png${gIdx <= 3 ? '?v=3' : ''}`;
+    const spriteUrl = `./src/assets/maowu/stage${gIdx}.png?v=4`;
     row.innerHTML = `
       <div class="rank-row-left">
         <div class="rank-medal" style="color:${st.accent}">Lv.${st.level}</div>
@@ -1750,14 +1798,8 @@ function bindEvents() {
     }
     lookupErrorEl?.classList.add('hidden');
     lookupModalEl?.classList.add('hidden');
-    if (found.isMine || store.state.collection[found.id]) {
-      sfx.playOrbBurst(found.rarity === 'UR' || found.rarity === 'SSR' ? found.rarity : 'SR', 2);
-      openAlbumCardZoom(found);
-    } else {
-      sfx.playOrbBurst('SR', 2);
-      const challenge = store.prepareCardChallenge(found);
-      if (challenge) openRevealFlow(challenge.items);
-    }
+    sfx.playOrbBurst(found.rarity === 'UR' || found.rarity === 'SSR' ? found.rarity : 'SR', 2);
+    openAlbumCardZoom(found);
   };
 
   document.getElementById('btn-home-lookup')?.addEventListener('click', openCodeLookupModal);

@@ -7,7 +7,6 @@ import {
   hydrateFanCardFields,
   formatFanShareCode,
   normalizeAuthorRelation,
-  buildMaowuRadarClue,
 } from '../data/fanTagsAndPool.js';
 import { CARD_EXP_MAP, WORLD_STAGES, getWorldProgress } from '../data/worldLevels.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
@@ -489,9 +488,10 @@ export class MillionFansStore {
   }
 
   /**
-   * Spawns a Mystery Fellow-Fan Encounter!
-   * IMPORTANT: Card is ONLY added to `collection` & `expCards` if the player correctly guesses its rarity
-   * via `submitRarityGuess(cardId, guessedRarity)`!
+   * Spawns a 3-Card Blind Flip Encounter (`三选一翻牌挑战`)!
+   * Draws 3 distinct fellow-fan cards with varied rarities.
+   * The player can pick ONLY ONE card — all 3 flip over, and the player ONLY collects
+   * their chosen card if its rarity is the highest (or tied for highest!) among the 3!
    */
   async drawBatchAsync() {
     if (!this.hasSubmittedCard()) return null;
@@ -499,95 +499,105 @@ export class MillionFansStore {
     if (available < 1) return null;
     this.state.remainingDraws = Math.max(0, available - 1);
 
-    const excludeIds = Object.keys(this.state.collection);
-    if (this.state.myCard?.id) excludeIds.push(this.state.myCard.id);
-    if (this._lastEncounterId) excludeIds.push(this._lastEncounterId);
+    const usedIds = new Set();
+    if (this.state.myCard?.id) usedIds.add(this.state.myCard.id);
+    const baseExclude = [...Object.keys(this.state.collection), ...Array.from(usedIds)];
 
-    let picked = null;
-    const cloudDraw = await cloudDrawRandomCard(excludeIds);
-    if (cloudDraw?.card && !cloudDraw.card.isMine && !this.state.collection[cloudDraw.card.id]) {
-      picked = { ...cloudDraw.card };
-      this.state.importedCards[picked.id] = { ...cloudDraw.card };
+    const trio = [];
+    // 1. Try pulling 1 real cloud card first so live fans appear constantly!
+    const cloudDraw = await cloudDrawRandomCard(baseExclude);
+    if (cloudDraw?.card && !cloudDraw.card.isMine && !usedIds.has(cloudDraw.card.id)) {
+      trio.push({ ...cloudDraw.card });
+      usedIds.add(cloudDraw.card.id);
+      this.state.importedCards[cloudDraw.card.id] = { ...cloudDraw.card };
       this.cloudTotalCards = cloudDraw.totalCards || this.cloudTotalCards;
     }
 
-    if (!picked) {
-      const pool = this.getAllPoolCards().filter((c) => !c.isMine);
-      const uncollected = pool.filter((c) => !this.state.collection[c.id] && c.id !== this._lastEncounterId);
-      const fallbackUncollected = uncollected.length > 0 ? uncollected : pool.filter((c) => !this.state.collection[c.id]);
-      if (fallbackUncollected.length > 0) {
-        picked = { ...fallbackUncollected[Math.floor(Math.random() * fallbackUncollected.length)] };
-      } else if (cloudDraw?.card && !cloudDraw.card.isMine) {
-        picked = { ...cloudDraw.card };
-        this.state.importedCards[picked.id] = { ...cloudDraw.card };
-      } else {
-        picked = { ...pool[Math.floor(Math.random() * pool.length)] };
+    // 2. Fill remaining slots up to 3 distinct cards from pool (prefer uncollected + varied rarities!)
+    const allPool = this.getAllPoolCards().filter((c) => !c.isMine && !usedIds.has(c.id));
+    const uncollected = allPool.filter((c) => !this.state.collection[c.id]);
+    const sourcePool = uncollected.length >= 3 - trio.length ? [...uncollected] : [...allPool];
+
+    // Shuffle sourcePool
+    for (let i = sourcePool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [sourcePool[i], sourcePool[j]] = [sourcePool[j], sourcePool[i]];
+    }
+
+    // Pick remaining cards, preferring distinct rarities when possible so the 3-card reveal is dramatic!
+    const usedRarities = new Set(trio.map((c) => c.rarity));
+    for (const cand of sourcePool) {
+      if (trio.length >= 3) break;
+      if (!usedIds.has(cand.id) && !usedRarities.has(cand.rarity)) {
+        trio.push({ ...cand });
+        usedIds.add(cand.id);
+        usedRarities.add(cand.rarity);
+      }
+    }
+    for (const cand of sourcePool) {
+      if (trio.length >= 3) break;
+      if (!usedIds.has(cand.id)) {
+        trio.push({ ...cand });
+        usedIds.add(cand.id);
       }
     }
 
-    this._lastEncounterId = picked.id;
-    const resonance = computeTagResonance(this.state.myCard, picked);
-    picked.resonanceMatches = resonance.matches;
-    picked.similarityPct = resonance.similarityPct;
-    picked.resonanceCrit = resonance.critUpgrade;
-    picked.radarClue = buildMaowuRadarClue(picked);
+    // Shuffle final 3 positions so highest rarity is equally likely in slot 0, 1, or 2!
+    for (let i = trio.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [trio[i], trio[j]] = [trio[j], trio[i]];
+    }
 
-    const isNew = !this.state.collection[picked.id];
-    this.pendingEncounter = picked;
+    const enrichedTrio = trio.map((c) => {
+      const resonance = computeTagResonance(this.state.myCard, c);
+      return {
+        ...c,
+        resonanceMatches: resonance.matches,
+        similarityPct: resonance.similarityPct,
+        resonanceCrit: resonance.critUpgrade,
+      };
+    });
+
+    this.pendingTrio = enrichedTrio;
     this._emit();
 
     return {
-      items: [{ card: picked, isNew, resonance }],
+      trio: enrichedTrio,
+      items: enrichedTrio.map((c) => ({ card: c, isNew: !this.state.collection[c.id] })),
       highestRarity: 'SR',
     };
   }
 
   /**
-   * Prepares a specific uncollected card (e.g. from `#搜粉` lookup) as a Rarity Guess Challenge!
+   * Resolves the player's 1-of-3 card choice!
+   * Collects `picked` ONLY IF its rarity >= all 3 cards in `pendingTrio` (ties for 1st place count as WIN!).
    */
-  prepareCardChallenge(card) {
-    if (!card) return null;
-    const resonance = computeTagResonance(this.state.myCard, card);
-    const enriched = {
-      ...card,
-      resonanceMatches: resonance.matches,
-      similarityPct: resonance.similarityPct,
-      resonanceCrit: resonance.critUpgrade,
-      radarClue: buildMaowuRadarClue(card),
-    };
-    this.pendingEncounter = enriched;
-    return {
-      items: [{ card: enriched, isNew: !this.state.collection[card.id], resonance }],
-    };
-  }
+  pickTrioCard(pickedIdx) {
+    const trio = this.pendingTrio;
+    if (!Array.isArray(trio) || !trio[pickedIdx]) return null;
 
-  /**
-   * Evaluates the player's Rarity Guess (`N` / `R` / `SR` / `SSR` / `UR`).
-   * ONLY collects the card & grants EXP cards if `guessedRarity === trueRarity`!
-   */
-  submitRarityGuess(cardId, guessedRarity) {
-    const target =
-      (this.pendingEncounter && this.pendingEncounter.id === cardId ? this.pendingEncounter : null) ||
-      this.getCard(cardId);
-    if (!target) return null;
+    const picked = trio[pickedIdx];
+    const ranks = trio.map((c) => Math.max(0, RARITY_ORDER.indexOf(c.rarity)));
+    const maxRank = Math.max(...ranks);
+    const pickedRank = Math.max(0, RARITY_ORDER.indexOf(picked.rarity));
+    const maxRarity = RARITY_ORDER[maxRank] || 'R';
+    const won = pickedRank === maxRank;
 
-    const trueRarity = target.rarity || 'R';
-    const correct = guessedRarity === trueRarity;
     const prevStreak = this.state.judgeStreak || 0;
     let streakBonusDraws = 0;
     let expCardsGranted = 0;
     let isNew = false;
 
-    if (correct) {
+    if (won) {
       const nextStreak = prevStreak + 1;
       this.state.judgeStreak = nextStreak;
       this.state.bestJudgeStreak = Math.max(this.state.bestJudgeStreak || 0, nextStreak);
       this.state.totalJudgedCorrect = (this.state.totalJudgedCorrect || 0) + 1;
 
-      const existing = this.state.collection[target.id];
+      const existing = this.state.collection[picked.id];
       isNew = !existing;
       if (isNew) {
-        this.state.collection[target.id] = {
+        this.state.collection[picked.id] = {
           count: 1,
           firstObtainedAt: Date.now(),
           favorite: false,
@@ -596,9 +606,8 @@ export class MillionFansStore {
         existing.count += 1;
       }
 
-      // Base 1 EXP card + 1 extra if high similarity (>=78%) or 3x streak milestone!
-      expCardsGranted = 1 + (target.similarityPct >= 78 || nextStreak % 3 === 0 ? 1 : 0);
-      this.state.expCards[trueRarity] = (this.state.expCards[trueRarity] || 0) + expCardsGranted;
+      expCardsGranted = 1 + (picked.similarityPct >= 80 || nextStreak % 3 === 0 ? 1 : 0);
+      this.state.expCards[picked.rarity] = (this.state.expCards[picked.rarity] || 0) + expCardsGranted;
 
       if (nextStreak % 3 === 0) {
         streakBonusDraws = 4;
@@ -608,20 +617,22 @@ export class MillionFansStore {
       this.state.judgeStreak = 0;
     }
 
-    this.pendingEncounter = null;
+    this.pendingTrio = null;
     this._emit();
 
     return {
-      correct,
-      guessedRarity,
-      trueRarity,
+      won,
+      pickedIdx,
+      pickedCard: picked,
+      maxRarity,
+      maxRank,
+      trio,
       isNew,
       prevStreak,
       streak: this.state.judgeStreak,
       bestStreak: this.state.bestJudgeStreak,
       streakBonusDraws,
       expCardsGranted,
-      card: target,
     };
   }
 
