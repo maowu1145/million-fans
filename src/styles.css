@@ -10372,6 +10372,37 @@ html.is-toy-host body {
   text-overflow: ellipsis;
 }
 
+.fan-resonance-pill {
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fan-resonance-pill b {
+  font-size: 11.5px;
+  color: #db2777;
+}
+
+.fan-resonance-pill.is-high-sim {
+  background: linear-gradient(135deg, #fffbeb, #fdf2f8);
+  border-color: #f59e0b;
+  color: #b45309;
+  box-shadow: 0 3px 12px rgba(245, 158, 11, 0.28);
+}
+
+.fan-resonance-pill.is-high-sim b {
+  color: #e11d48;
+}
+
+.fan-card-subbadge {
+  max-width: 96%;
+  margin-left: auto;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wiz-next-hint {
   margin-top: 4px;
   font-size: 11px;

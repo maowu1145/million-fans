@@ -9,15 +9,15 @@
  */
 
 const STAGE_SPRITE_URLS = [
-  './src/assets/maowu/stage1.png?v=2',
-  './src/assets/maowu/stage2.png',
-  './src/assets/maowu/stage3.png',
+  './src/assets/maowu/stage1.png?v=3',
+  './src/assets/maowu/stage2.png?v=3',
+  './src/assets/maowu/stage3.png?v=3',
   './src/assets/maowu/stage4.png',
   './src/assets/maowu/stage5.png',
   './src/assets/maowu/stage6.png',
 ];
 
-const STAGE_HEIGHT_MULTS = [0.82, 1.04, 1.18, 1.34, 1.46, 1.68];
+const STAGE_HEIGHT_MULTS = [0.82, 0.92, 1.08, 1.34, 1.46, 1.68];
 
 export class PixelWorldRenderer {
   constructor() {

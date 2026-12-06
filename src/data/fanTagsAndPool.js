@@ -380,36 +380,129 @@ export function evaluateFanCardRarity(tags = {}, rawRelation = null, resonanceLi
   };
 }
 
+const ZODIAC_ELEMENTS = {
+  白羊座: 'fire', 狮子座: 'fire', 射手座: 'fire',
+  金牛座: 'earth', 处女座: 'earth', 摩羯座: 'earth',
+  双子座: 'air', 天秤座: 'air', 水瓶座: 'air',
+  巨蟹座: 'water', 天蝎座: 'water', 双鱼座: 'water',
+};
+
+const AGE_ORDER = ['10后小孩哥姐', '05后大学生', '00后冲浪主力', '95后打工人', '90后资深派'];
+
+function isIntrovertTag(m = '') {
+  return m.startsWith('I') || m.includes('i人') || m.includes('慢热');
+}
+function isExtrovertTag(m = '') {
+  return m.startsWith('E') || m.includes('e人');
+}
+
 /**
- * Computes live Tag Resonance (缘分共鸣) between the current player's card and a drawn fan card!
+ * Computes live Similarity Percentage (`similarityPct`: 20%–100%) & Tag Resonance (缘分共鸣)
+ * between the current player's card and a drawn fellow-fan card!
  */
 export function computeTagResonance(myCard, targetCard) {
   if (!myCard?.tags || !targetCard?.tags || myCard.id === targetCard.id) {
-    return { matches: [], count: 0, critUpgrade: false };
+    return { matches: [], count: 0, similarityPct: 100, critUpgrade: false };
   }
   const mt = myCard.tags;
   const tt = targetCard.tags;
   const matches = [];
 
-  if (mt.region && mt.region === tt.region) matches.push(`同在${tt.region}`);
-  if (mt.zodiac && mt.zodiac === tt.zodiac) matches.push(`同为${tt.zodiac}`);
-  if (mt.age && mt.age === tt.age) matches.push(tt.age);
-  if (mt.fanBadge && mt.fanBadge === tt.fanBadge) matches.push(tt.fanBadge);
+  // Base affinity for both being @猫巫 fans (22%)
+  let score = 22;
 
-  const myMbti = new Set(mt.mbti || []);
-  for (const m of tt.mbti || []) {
-    if (myMbti.has(m)) matches.push(m.split(' ')[0]);
+  // 1. Region (up to +16%)
+  if (mt.region && mt.region === tt.region) {
+    score += 16;
+    matches.push(`同在${tt.region}`);
   }
 
-  const myHob = new Set(mt.hobbies || []);
+  // 2. Zodiac & Astrological Element (up to +15%)
+  if (mt.zodiac && mt.zodiac === tt.zodiac) {
+    score += 15;
+    matches.push(`同为${tt.zodiac}`);
+  } else if (
+    mt.zodiac &&
+    tt.zodiac &&
+    ZODIAC_ELEMENTS[mt.zodiac] &&
+    ZODIAC_ELEMENTS[mt.zodiac] === ZODIAC_ELEMENTS[tt.zodiac]
+  ) {
+    score += 7;
+  }
+
+  // 3. Age Generation (up to +12%)
+  if (mt.age && mt.age === tt.age) {
+    score += 12;
+    matches.push(tt.age);
+  } else if (mt.age && tt.age) {
+    const i1 = AGE_ORDER.indexOf(mt.age);
+    const i2 = AGE_ORDER.indexOf(tt.age);
+    if (i1 >= 0 && i2 >= 0 && Math.abs(i1 - i2) === 1) {
+      score += 5;
+    }
+  }
+
+  // 4. Gender / Identity (up to +5%)
+  if (mt.gender && mt.gender === tt.gender) {
+    score += 5;
+  }
+
+  // 5. MBTI / Personality (up to +16%)
+  const myMbtiList = mt.mbti || [];
+  const tarMbtiList = tt.mbti || [];
+  const myMbtiSet = new Set(myMbtiList);
+  let mbtiHits = 0;
+  for (const m of tarMbtiList) {
+    if (myMbtiSet.has(m)) {
+      mbtiHits += 1;
+      matches.push(m.split(' ')[0]);
+    }
+  }
+  if (mbtiHits >= 2) {
+    score += 16;
+  } else if (mbtiHits === 1) {
+    score += 10;
+  } else if (
+    (myMbtiList.some(isIntrovertTag) && tarMbtiList.some(isIntrovertTag)) ||
+    (myMbtiList.some(isExtrovertTag) && tarMbtiList.some(isExtrovertTag))
+  ) {
+    score += 6;
+  }
+
+  // 6. Hobbies (up to +24%)
+  const myHobSet = new Set(mt.hobbies || []);
+  let hobHits = 0;
   for (const h of tt.hobbies || []) {
-    if (myHob.has(h)) matches.push(h);
+    if (myHobSet.has(h)) {
+      hobHits += 1;
+      matches.push(h);
+    }
   }
+  if (hobHits >= 4) score += 24;
+  else if (hobHits === 3) score += 20;
+  else if (hobHits === 2) score += 14;
+  else if (hobHits === 1) score += 7;
+
+  // 7. Fan Badge (up to +6%)
+  if (mt.fanBadge && mt.fanBadge === tt.fanBadge) {
+    score += 6;
+    matches.push(tt.fanBadge);
+  }
+
+  // Deterministic 0..3% micro-variance from card IDs so percentages look organic (e.g. 67%, 83%, 94%)
+  let pairHash = 0;
+  const keyStr = `${myCard.id || ''}:${targetCard.id || ''}`;
+  for (let i = 0; i < keyStr.length; i++) {
+    pairHash = (pairHash * 31 + keyStr.charCodeAt(i)) >>> 0;
+  }
+  const jitter = score >= 98 ? 0 : (pairHash % 4) - 1;
+  const similarityPct = Math.max(20, Math.min(100, Math.round(score + jitter)));
 
   return {
     matches: matches.slice(0, 4),
     count: matches.length,
-    critUpgrade: matches.length >= 3,
+    similarityPct,
+    critUpgrade: matches.length >= 3 || similarityPct >= 78,
   };
 }
 

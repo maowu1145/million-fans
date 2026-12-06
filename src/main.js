@@ -156,7 +156,8 @@ async function triggerDrawBatch(count = 1) {
   sfx.playOrbBurst(highestRarity, 2);
 
   if (first?.resonanceCrit) {
-    showEvolutionBanner(`⚡ 灵魂同频暴击（${first.resonanceMatches.slice(0, 2).join(' · ')}）！稀有度升阶！`);
+    const pctTxt = typeof first.similarityPct === 'number' ? `相似度 ${first.similarityPct}%` : '灵魂同频';
+    showEvolutionBanner(`💖 ${pctTxt} 暴击（${(first.resonanceMatches || []).slice(0, 2).join(' · ')}）！稀有度升阶！`);
   }
 
   setTimeout(() => {
@@ -222,9 +223,15 @@ function buildArtCard(card, { isNew = false } = {}) {
   const catPixelUrl = createCategoryPixelIconUrl(card.category || 'cosmos');
   const shareCode = formatFanShareCode(card);
 
-  const resonanceMatches =
-    card.resonanceMatches ||
-    (store.state.myCard && !card.isMine ? computeTagResonance(store.state.myCard, card).matches : []);
+  const resObj =
+    store.state.myCard && !card.isMine ? computeTagResonance(store.state.myCard, card) : null;
+  const resonanceMatches = card.resonanceMatches || resObj?.matches || [];
+  const similarityPct =
+    typeof card.similarityPct === 'number'
+      ? card.similarityPct
+      : typeof resObj?.similarityPct === 'number'
+      ? resObj.similarityPct
+      : null;
 
   const sparklesHtml = isHighTier
     ? `
@@ -247,9 +254,14 @@ function buildArtCard(card, { isNew = false } = {}) {
     .map((ch) => `<span class="fan-card-chip">${ch}</span>`)
     .join('');
 
-  const resonanceHtml =
+  const simIcon = similarityPct !== null && similarityPct >= 80 ? '💖' : similarityPct !== null && similarityPct >= 55 ? '⚡' : '🎯';
+  const simMatchSuffix =
     resonanceMatches && resonanceMatches.length > 0
-      ? `<div class="fan-resonance-pill">⚡ 缘分同频：${resonanceMatches.slice(0, 2).join(' · ')}</div>`
+      ? ` · ${resonanceMatches.slice(0, 2).join(' · ')}`
+      : '';
+  const resonanceHtml =
+    !card.isMine && similarityPct !== null
+      ? `<div class="fan-resonance-pill${similarityPct >= 78 ? ' is-high-sim' : ''}">${simIcon} 相似度 <b>${similarityPct}%</b>${simMatchSuffix}</div>`
       : card.honorSummary
       ? `<div class="fan-resonance-pill is-honor-pill">${card.honorSummary}</div>`
       : card.isMine
@@ -303,7 +315,7 @@ function buildArtCard(card, { isNew = false } = {}) {
       <div class="card-content">
         <div class="card-divider"><span></span><i>✦</i><span></span></div>
         <h2 class="card-title">${card.nickname || card.title}</h2>
-        <div class="fan-card-subbadge">✦ ${card.fanBadge || '百万前见证者'} · ${card.synergyTitle || '猫巫星海旅人'}</div>
+        <div class="fan-card-subbadge">✦ ${card.honorSummary || card.fanBadge || '百万前见证者'} · ${card.synergyTitle || '猫巫星海旅人'}</div>
         <div class="fan-card-chips-wrap">${chipsHtml}</div>
         <div class="card-punchline">“${card.mindBlown}”</div>
 
@@ -661,6 +673,8 @@ function renderAlbumActiveCardDetail() {
   const avUrl = card.avatarUrl || createPixelIconDataUrl(card.avatarEmoji || '🐱');
   const shareCode = formatFanShareCode(card);
 
+  const albumSim =
+    !card.isMine && store.state.myCard ? computeTagResonance(store.state.myCard, card).similarityPct : null;
   backpackGridEl.innerHTML = `
     <div class="album-detail-panel">
       <div class="album-detail-top">
@@ -670,6 +684,7 @@ function renderAlbumActiveCardDetail() {
         <div class="album-detail-meta">
           <div class="album-detail-badges">
             <span class="album-detail-rarity" style="color:${r.color};border-color:${r.color}55;background:${r.color}14">${r.key} · ${r.label}</span>
+            ${albumSim !== null ? `<span class="album-detail-pill" style="color:#be185d;font-weight:800">🎯 相似度 ${albumSim}%</span>` : ''}
             <span class="album-detail-pill">♥ 共鸣 ${card.likes || 1}</span>
             <button type="button" class="detail-copy-code-btn" id="btn-album-copy-code">#${shareCode} · 复制</button>
           </div>
@@ -718,6 +733,8 @@ function openTriviaDetail(card) {
   const avUrl = card.avatarUrl || createPixelIconDataUrl(card.avatarEmoji || '🐱');
   const shareCode = formatFanShareCode(card);
 
+  const detailSim =
+    !card.isMine && store.state.myCard ? computeTagResonance(store.state.myCard, card) : null;
   sfx.playTap();
   triviaDetailBodyEl.innerHTML = `
     <div class="trivia-detail-hero">
@@ -728,6 +745,7 @@ function openTriviaDetail(card) {
         <span class="trivia-detail-rarity" style="color:${r.color};border-color:${r.color}44;background:${r.color}14">
           ${r.key} · ${r.label}
         </span>
+        ${detailSim ? `<span class="trivia-detail-meta-pill" style="background:#fdf2f8;color:#be185d;border-color:#fbcfe8;font-weight:800">🎯 与你相似度 ${detailSim.similarityPct}%</span>` : ''}
         <span class="trivia-detail-meta-pill">${card.fanBadge}</span>
         <span class="trivia-detail-meta-pill">♥ 共鸣 ${card.likes || 1}</span>
         <button type="button" class="detail-copy-code-btn" id="btn-modal-copy-code">#${shareCode} · 复制</button>
@@ -931,7 +949,7 @@ function renderWorldModal() {
     const row = document.createElement('div');
     row.className = `rank-row${isCurrent ? ' is-me' : ''}${unlocked ? '' : ' stage-row-locked'}`;
     const gIdx = st.stageGroup || Math.min(6, Math.floor(st.level / 2) + 1);
-    const spriteUrl = `./src/assets/maowu/stage${gIdx}.png${gIdx === 1 ? '?v=2' : ''}`;
+    const spriteUrl = `./src/assets/maowu/stage${gIdx}.png${gIdx <= 3 ? '?v=3' : ''}`;
     row.innerHTML = `
       <div class="rank-row-left">
         <div class="rank-medal" style="color:${st.accent}">Lv.${st.level}</div>

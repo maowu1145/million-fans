@@ -534,6 +534,7 @@ export class MillionFansStore {
     }
     picked.rarity = effectiveRarity;
     picked.resonanceMatches = resonance.matches;
+    picked.similarityPct = resonance.similarityPct;
     picked.resonanceCrit = resonance.critUpgrade;
 
     const existing = this.state.collection[picked.id];
