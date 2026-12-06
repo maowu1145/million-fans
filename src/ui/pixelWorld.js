@@ -9,7 +9,7 @@
  */
 
 const STAGE_SPRITE_URLS = [
-  './src/assets/maowu/stage1.png',
+  './src/assets/maowu/stage1.png?v=2',
   './src/assets/maowu/stage2.png',
   './src/assets/maowu/stage3.png',
   './src/assets/maowu/stage4.png',
@@ -29,6 +29,27 @@ export class PixelWorldRenderer {
     });
     this.silCanvas = document.createElement('canvas');
     this.silCtx = this.silCanvas.getContext('2d');
+  }
+
+  _drawPixelZ(ctx, x, y, s, color, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    const p = Math.max(2, Math.round(s));
+    const pat = [
+      [1, 1, 1, 1],
+      [0, 0, 1, 0],
+      [0, 1, 0, 0],
+      [1, 1, 1, 1],
+    ];
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        if (pat[r][c]) {
+          ctx.fillRect(Math.round(x + (c - 2) * p), Math.round(y + (r - 2) * p), p, p);
+        }
+      }
+    }
+    ctx.restore();
   }
 
   _drawPixelHeart(ctx, x, y, s, color, alpha) {
@@ -222,25 +243,18 @@ export class PixelWorldRenderer {
 
     // 4. Stage-Specific Living Ambient Details!
     if (stageIdx === 0) {
-      // Lv.0-1 Sleeping Loaf Cat: Floating pixel `z Z z` & dream hearts!
-      const zFont = "800 14px 'DotGothic16', 'Silkscreen', monospace";
-      ctx.save();
-      ctx.font = zFont;
-      ctx.textAlign = 'center';
+      // Lv.0-1 Sleeping Loaf Cat: Chunky pixel `z Z z` & dream hearts!
       for (let i = 0; i < 3; i++) {
         const p = (time * 0.55 + i * 0.33) % 1;
-        const zx = cx + drawW * 0.34 + p * 22 + Math.sin(p * 6 + i) * 4;
-        const zy = cy - drawH * 0.18 - p * 44;
+        const zx = cx + drawW * 0.36 + p * 22 + Math.sin(p * 6 + i) * 4;
+        const zy = cy - drawH * 0.16 - p * 44;
         const za = Math.sin(p * Math.PI) * 0.85;
         if (isAwakenedSub && i === 1) {
-          this._drawPixelHeart(ctx, zx, zy, 2.2, '#FB7299', za);
+          this._drawPixelHeart(ctx, zx, zy, 2.5, '#FB7299', za);
         } else {
-          ctx.globalAlpha = za;
-          ctx.fillStyle = '#64748B';
-          ctx.fillText(i === 2 ? 'Z' : 'z', zx, zy);
+          this._drawPixelZ(ctx, zx, zy, i === 2 ? 3.2 : 2.4, '#64748B', za);
         }
       }
-      ctx.restore();
     } else if (stageIdx >= 1) {
       // Twinkling companion starlets & hearts scaling with level!
       const sparkleCount = isAwakenedSub ? 5 : 3;

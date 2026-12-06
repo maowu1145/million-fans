@@ -930,7 +930,8 @@ function renderWorldModal() {
     const isCurrent = status.level === st.level;
     const row = document.createElement('div');
     row.className = `rank-row${isCurrent ? ' is-me' : ''}${unlocked ? '' : ' stage-row-locked'}`;
-    const spriteUrl = `./src/assets/maowu/stage${st.stageGroup || Math.min(6, Math.floor(st.level / 2) + 1)}.png`;
+    const gIdx = st.stageGroup || Math.min(6, Math.floor(st.level / 2) + 1);
+    const spriteUrl = `./src/assets/maowu/stage${gIdx}.png${gIdx === 1 ? '?v=2' : ''}`;
     row.innerHTML = `
       <div class="rank-row-left">
         <div class="rank-medal" style="color:${st.accent}">Lv.${st.level}</div>
