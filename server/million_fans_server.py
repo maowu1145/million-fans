@@ -214,6 +214,18 @@ def sanitize_fan_relation(raw_rel: object, now_sec: int) -> dict:
         raw_mname = str(src.get("fanMedalName") or "猫巫")
         medal_name = re.sub(r"[\x00-\x1f\x7f<>\"'`]", "", raw_mname).strip()[:12] or "猫巫"
 
+    def clamp50(val: object) -> int:
+        return max(0, min(50, int(val))) if isinstance(val, (int, float)) else 0
+
+    checked_videos = clamp50(src.get("checkedVideos"))
+    liked_count = clamp50(src.get("likedCount"))
+    coined_videos = clamp50(src.get("coinedVideos"))
+    raw_coins = max(0, min(100, int(src.get("totalCoins")))) if isinstance(src.get("totalCoins"), (int, float)) else 0
+    total_coins = max(coined_videos, min(coined_videos * 2, raw_coins)) if coined_videos > 0 else raw_coins
+    favorited_count = clamp50(src.get("favoritedCount"))
+    max_triples = min(liked_count, coined_videos or total_coins, favorited_count)
+    triple_count = min(max_triples, clamp50(src.get("tripleCount")))
+
     return {
         "isFollowing": True,
         "isAuthor": bool(src.get("isAuthor")),
@@ -224,6 +236,12 @@ def sanitize_fan_relation(raw_rel: object, now_sec: int) -> dict:
         "fanMedalLevel": medal_level,
         "isFanMedalActive": bool(src.get("isFanMedalActive", True)) if has_medal else False,
         "isCharging": bool(src.get("isCharging")),
+        "checkedVideos": checked_videos,
+        "likedCount": liked_count,
+        "coinedVideos": coined_videos,
+        "totalCoins": total_coins,
+        "favoritedCount": favorited_count,
+        "tripleCount": triple_count,
     }
 
 
@@ -233,18 +251,34 @@ def format_relation_honor(rel: dict) -> str:
     parts: list[str] = []
     if rel.get("isCharging"):
         parts.append("⚡包月充电")
+
+    triples = int(rel.get("tripleCount") or 0)
+    coins = int(rel.get("totalCoins") or 0)
+    likes_cnt = int(rel.get("likedCount") or 0)
+    if triples >= 1:
+        parts.append(f"🔥三连 {triples}次")
+    elif coins >= 1:
+        parts.append(f"🪙投币 {coins}枚")
+    elif likes_cnt >= 1:
+        parts.append(f"👍点赞 {likes_cnt}期")
+
     if rel.get("hasFanMedal"):
         parts.append(f"🏅{rel.get('fanMedalName') or '粉丝牌'} Lv.{rel.get('fanMedalLevel', 1)}")
+
     days = int(rel.get("followDays") or 0)
     if days >= 730:
         yrs = f"{days / 365:.1f}".rstrip("0").rstrip(".")
-        parts.append(f"⏳陪伴 {yrs}年({days}天)")
+        time_part = f"⏳陪伴 {yrs}年"
     elif days >= 365 or rel.get("isOldFan"):
-        parts.append(f"⏳老粉 {max(365, days)}天")
+        time_part = f"⏳老粉 {max(365, days)}天"
     elif days >= 1:
-        parts.append(f"⏳已关注 {days}天")
+        time_part = f"⏳关注 {days}天"
     else:
-        parts.append("🌱新晋星海同好")
+        time_part = "🌱新晋星海同好"
+
+    if len(parts) >= 3:
+        return " · ".join([parts[0], parts[1], time_part])
+    parts.append(time_part)
     return " · ".join(parts)
 
 
@@ -256,14 +290,23 @@ def evaluate_relation_rarity(rel: dict, tags: dict, synergy: str, likes: int) ->
     medal_active = bool(rel.get("isFanMedalActive"))
     is_charging = bool(rel.get("isCharging"))
     is_author = bool(rel.get("isAuthor"))
+    liked_cnt = int(rel.get("likedCount") or 0)
+    total_coins = int(rel.get("totalCoins") or 0)
+    fav_cnt = int(rel.get("favoritedCount") or 0)
+    triple_cnt = int(rel.get("tripleCount") or 0)
 
-    if is_author or (is_charging and has_medal and (days >= 365 or is_old)):
+    is_year_fan = days >= 365 or is_old
+    if (
+        is_author
+        or (is_charging and has_medal and is_year_fan)
+        or (is_year_fan and (triple_cnt >= 12 or total_coins >= 20))
+    ):
         return "UR"
 
     duration_pts = 6
     if days >= 730:
         duration_pts = 42
-    elif days >= 365 or is_old:
+    elif is_year_fan:
         duration_pts = 38
     elif days >= 180:
         duration_pts = 30
@@ -273,6 +316,11 @@ def evaluate_relation_rarity(rel: dict, tags: dict, synergy: str, likes: int) ->
         duration_pts = 18
     elif days >= 7:
         duration_pts = 12
+
+    video_pts = min(
+        52,
+        round(liked_cnt * 1.2 + total_coins * 2.0 + fav_cnt * 1.2 + triple_cnt * 1.6),
+    )
 
     medal_base_pts = (12 + (3 if medal_active else 0)) if has_medal else 0
     medal_lv_pts = 0
@@ -294,7 +342,7 @@ def evaluate_relation_rarity(rel: dict, tags: dict, synergy: str, likes: int) ->
     ) + sum(1 for k in ("mbti", "hobbies") if tags.get(k))
     tie_pts = (2 if synergy != "猫巫星海旅人" else 0) + (2 if filled_dims >= 8 else 0)
 
-    bond_score = duration_pts + medal_base_pts + medal_lv_pts + charge_pts + tie_pts
+    bond_score = duration_pts + video_pts + medal_base_pts + medal_lv_pts + charge_pts + tie_pts
     base_r = "N"
     if bond_score >= 88:
         base_r = "UR"

@@ -37,24 +37,28 @@ function createDefaultDraftTags() {
 
 const DEMO_RELATION_PRESETS = [
   {
-    label: 'N · 刚关注萌新（关注3天·无牌）',
-    relation: { isFollowing: true, followDays: 3, hasFanMedal: false, fanMedalLevel: 0, isCharging: false, viaSdk: false },
+    label: 'N · 新关注萌新（关注3天·0三连）',
+    relation: { isFollowing: true, followDays: 3, likedCount: 0, coinedVideos: 0, totalCoins: 0, favoritedCount: 0, tripleCount: 0, hasFanMedal: false, isCharging: false, viaSdk: false },
   },
   {
-    label: 'R · 常驻观众（关注45天·无牌）',
-    relation: { isFollowing: true, followDays: 45, hasFanMedal: false, fanMedalLevel: 0, isCharging: false, viaSdk: false },
+    label: 'R · 常驻观众（关注35天·三连1次）',
+    relation: { isFollowing: true, followDays: 35, likedCount: 2, coinedVideos: 1, totalCoins: 1, favoritedCount: 1, tripleCount: 1, hasFanMedal: false, isCharging: false, viaSdk: false },
   },
   {
-    label: 'SR · 半年戴牌粉（关注210天·粉丝牌Lv.6）',
-    relation: { isFollowing: true, followDays: 210, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 6, isFanMedalActive: true, isCharging: false, viaSdk: false },
+    label: 'SR · 视频三连党（关注185天·三连3次）',
+    relation: { isFollowing: true, followDays: 185, likedCount: 6, coinedVideos: 4, totalCoins: 5, favoritedCount: 3, tripleCount: 3, hasFanMedal: false, isCharging: false, viaSdk: false },
   },
   {
-    label: 'SSR · 年更铁粉（关注420天·粉丝牌Lv.11）',
-    relation: { isFollowing: true, isOldFan: true, followDays: 420, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 11, isFanMedalActive: true, isCharging: false, viaSdk: false },
+    label: 'SSR · 年更三连铁粉（关注410天·三连6次）',
+    relation: { isFollowing: true, isOldFan: true, followDays: 410, likedCount: 9, coinedVideos: 6, totalCoins: 8, favoritedCount: 6, tripleCount: 6, hasFanMedal: false, isCharging: false, viaSdk: false },
   },
   {
-    label: 'UR · 殿堂满贯（包月充电+粉丝牌Lv.15+关注560天）',
-    relation: { isFollowing: true, isOldFan: true, followDays: 560, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 15, isFanMedalActive: true, isCharging: true, viaSdk: false },
+    label: 'UR(零氪视频党) · 老粉三连王（关注520天·三连15次）',
+    relation: { isFollowing: true, isOldFan: true, followDays: 520, likedCount: 24, coinedVideos: 15, totalCoins: 22, favoritedCount: 16, tripleCount: 15, hasFanMedal: false, isCharging: false, viaSdk: false },
+  },
+  {
+    label: 'UR(尊享守护) · 包月充电+粉丝牌Lv.15+关注560天',
+    relation: { isFollowing: true, isOldFan: true, followDays: 560, likedCount: 8, coinedVideos: 5, totalCoins: 6, favoritedCount: 5, tripleCount: 5, hasFanMedal: true, fanMedalName: '猫巫', fanMedalLevel: 15, isFanMedalActive: true, isCharging: true, viaSdk: false },
   },
 ];
 
@@ -70,11 +74,14 @@ function createInitialState() {
     followedMaowu: false,
     authorRelation: normalizeAuthorRelation({
       isFollowing: true,
-      followDays: 210,
-      hasFanMedal: true,
-      fanMedalName: '猫巫',
-      fanMedalLevel: 6,
-      isFanMedalActive: true,
+      followDays: 185,
+      likedCount: 6,
+      coinedVideos: 4,
+      totalCoins: 5,
+      favoritedCount: 3,
+      tripleCount: 3,
+      hasFanMedal: false,
+      fanMedalLevel: 0,
       isCharging: false,
       viaSdk: false,
     }),

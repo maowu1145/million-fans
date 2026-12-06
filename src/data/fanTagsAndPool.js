@@ -146,7 +146,7 @@ export function inferCategoryFromTags(tags = {}) {
 }
 
 /**
- * Normalizes `toy.getAuthorRelation()` data into a clean, safe structure.
+ * Normalizes `toy.getAuthorRelation()` + `toy.getVideoUserActions()` stats into a clean structure.
  */
 export function normalizeAuthorRelation(raw = null) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -175,6 +175,20 @@ export function normalizeAuthorRelation(raw = null) {
     ? String(src.fanMedalName || '猫巫').replace(/[\x00-\x1f<>\"'`]/g, '').trim().slice(0, 12) || '猫巫'
     : '';
 
+  const clamp50 = (v) => Math.max(0, Math.min(50, Math.floor(Number(v) || 0)));
+  const checkedVideos = clamp50(src.checkedVideos);
+  const likedCount = clamp50(src.likedCount);
+  const coinedVideos = clamp50(src.coinedVideos);
+  const rawCoins = Math.max(0, Math.min(100, Math.floor(Number(src.totalCoins) || 0)));
+  const totalCoins = coinedVideos > 0 ? Math.max(coinedVideos, Math.min(coinedVideos * 2, rawCoins)) : rawCoins;
+  const favoritedCount = clamp50(src.favoritedCount);
+  const maxPossibleTriples = Math.min(
+    likedCount,
+    coinedVideos || totalCoins,
+    favoritedCount
+  );
+  const tripleCount = Math.min(maxPossibleTriples, clamp50(src.tripleCount));
+
   return {
     isFollowing: Boolean(src.isFollowing ?? true),
     isAuthor: Boolean(src.isAuthor),
@@ -186,12 +200,18 @@ export function normalizeAuthorRelation(raw = null) {
     fanMedalLevel,
     isFanMedalActive: hasFanMedal ? Boolean(src.isFanMedalActive ?? true) : false,
     isCharging: Boolean(src.isCharging),
+    checkedVideos,
+    likedCount,
+    coinedVideos,
+    totalCoins,
+    favoritedCount,
+    tripleCount,
     viaSdk: Boolean(src.viaSdk),
   };
 }
 
 /**
- * Formats a concise, celebratory credential line for the card face & detail panel.
+ * Formats a concise, celebratory credential line (up to 3 top highlights) for the card face & poster.
  */
 export function formatRelationHonorText(rawRel = null) {
   const rel = normalizeAuthorRelation(rawRel);
@@ -199,34 +219,43 @@ export function formatRelationHonorText(rawRel = null) {
 
   const parts = [];
   if (rel.isCharging) parts.push('⚡包月充电');
+
+  if (rel.tripleCount >= 1) {
+    parts.push(`🔥三连 ${rel.tripleCount}次`);
+  } else if (rel.totalCoins >= 1) {
+    parts.push(`🪙投币 ${rel.totalCoins}枚`);
+  } else if (rel.likedCount >= 1) {
+    parts.push(`👍点赞 ${rel.likedCount}期`);
+  }
+
   if (rel.hasFanMedal) {
     parts.push(`🏅${rel.fanMedalName || '粉丝牌'} Lv.${rel.fanMedalLevel}`);
   }
+
+  let timePart = '';
   if (rel.followDays >= 730) {
     const yrs = (rel.followDays / 365).toFixed(1).replace(/\.0$/, '');
-    parts.push(`⏳陪伴 ${yrs}年(${rel.followDays}天)`);
+    timePart = `⏳陪伴 ${yrs}年`;
   } else if (rel.followDays >= 365 || rel.isOldFan) {
-    parts.push(`⏳老粉 ${Math.max(365, rel.followDays)}天`);
+    timePart = `⏳老粉 ${Math.max(365, rel.followDays)}天`;
   } else if (rel.followDays >= 1) {
-    parts.push(`⏳已关注 ${rel.followDays}天`);
+    timePart = `⏳关注 ${rel.followDays}天`;
   } else {
-    parts.push('🌱新晋星海同好');
+    timePart = '🌱新晋星海同好';
   }
+
+  if (parts.length >= 3) {
+    // Keep top 2 prestige badges + follow duration so all 3 pillars show cleanly!
+    return [parts[0], parts[1], timePart].join(' · ');
+  }
+  parts.push(timePart);
   return parts.join(' · ');
 }
 
 /**
- * 4-Dimension Real Bilibili Fan Bond Rarity System:
- * Combines:
- *   1. Follow Duration (`followDays` / `isOldFan`): 6 – 40 pts
- *   2. Fan Medal Ownership & Active Light (`hasFanMedal` / `isFanMedalActive`): 0 – 15 pts
- *   3. Fan Medal Level (`fanMedalLevel` Lv.1–40): 0 – 25 pts
- *   4. Monthly Charging (`isCharging`): 0 or 32 pts
- *   (+ subtle 0–4 pt tag synergy tie-breaker & community resonance evolution)
- *
- * Explicit Guaranteed UR Rule:
- *   `isCharging && hasFanMedal && followDays >= 365` (or `isOldFan`) => Guaranteed UR!
- *   `isAuthor === true` (猫巫本人) => Guaranteed UR!
+ * Multi-Track Real Bilibili Fan Bond Rarity System:
+ * Fairly rewards BOTH video supporters (likes/coins/favorites/triples + follow duration)
+ * AND medal/charging supporters, plus community resonance evolution!
  */
 export function evaluateFanCardRarity(tags = {}, rawRelation = null, resonanceLikes = 0) {
   const rel = normalizeAuthorRelation(rawRelation);
@@ -259,15 +288,20 @@ export function evaluateFanCardRarity(tags = {}, rawRelation = null, resonanceLi
   else if (days >= 30) durationPts = 18;
   else if (days >= 7) durationPts = 12;
 
-  // 2. Fan Medal Ownership & Active Status (0 .. 15 pts)
-  let medalBasePts = 0;
-  if (rel.hasFanMedal) {
-    medalBasePts = 12 + (rel.isFanMedalActive ? 3 : 0);
-  }
+  // 2. Recent Video Support Score (0 .. 52 pts across up to 50 recent videos)
+  // 1 single-coin full triple = 1.2(like) + 2.0(coin) + 1.2(fav) + 1.6(triple bonus) = 6 pts (8 pts with 2 coins!)
+  const rawVideoPts =
+    rel.likedCount * 1.2 +
+    rel.totalCoins * 2.0 +
+    rel.favoritedCount * 1.2 +
+    rel.tripleCount * 1.6;
+  const videoPts = Math.min(52, Math.round(rawVideoPts));
 
-  // 3. Fan Medal Level Score (0 .. 25 pts)
+  // 3. Fan Medal Ownership & Level Score (0 .. 40 pts)
+  let medalBasePts = 0;
   let medalLevelPts = 0;
   if (rel.hasFanMedal) {
+    medalBasePts = 12 + (rel.isFanMedalActive ? 3 : 0);
     const lv = rel.fanMedalLevel;
     if (lv >= 20) medalLevelPts = 25;
     else if (lv >= 13) medalLevelPts = 20;
@@ -279,14 +313,19 @@ export function evaluateFanCardRarity(tags = {}, rawRelation = null, resonanceLi
   // 4. Monthly Charging Score (0 or 32 pts)
   const chargePts = rel.isCharging ? 32 : 0;
 
-  // Subtle tag synergy bonus (0 .. 4 pts) — rewards thoughtful profile tags without bypassing loyalty tiers
+  // 5. Subtle tag synergy tie-breaker (0 .. 4 pts)
   const tagTieBreaker = (matchedSynergy ? 2 : 0) + (filledDims >= 8 ? 2 : 0);
 
-  const bondScore = durationPts + medalBasePts + medalLevelPts + chargePts + tagTieBreaker;
+  const bondScore = durationPts + videoPts + medalBasePts + medalLevelPts + chargePts + tagTieBreaker;
 
-  // Hard UR Rule requested by @猫巫: Charging + Fan Medal + Follow >= 1 Year (365 days) => UR!
-  const hitGoldenUrCombo =
-    rel.isAuthor || (rel.isCharging && rel.hasFanMedal && (days >= 365 || rel.isOldFan));
+  // Explicit Guaranteed UR Paths:
+  // Path A (VIP): Charging + Fan Medal + Follow >= 1 Year
+  // Path B (Pure Video Die-hard): Follow >= 1 Year + (Recent Triples >= 12 OR Recent Coins >= 20)
+  // Path C (Creator): 猫巫本人
+  const isYearFan = days >= 365 || rel.isOldFan;
+  const hitChargeUr = rel.isCharging && rel.hasFanMedal && isYearFan;
+  const hitTripleUr = isYearFan && (rel.tripleCount >= 12 || rel.totalCoins >= 20);
+  const hitGoldenUrCombo = rel.isAuthor || hitChargeUr || hitTripleUr;
 
   let rarity = 'N';
   if (hitGoldenUrCombo || bondScore >= 88 || resonanceLikes >= 80) {
@@ -299,13 +338,37 @@ export function evaluateFanCardRarity(tags = {}, rawRelation = null, resonanceLi
     rarity = 'R';
   }
 
+  // Actionable next-tier upgrade hint to encourage organic video triple-likes!
+  let nextTierHint = '';
+  if (rarity !== 'UR') {
+    const nextMap = {
+      N: { next: 'R', target: 18 },
+      R: { next: 'SR', target: 38 },
+      SR: { next: 'SSR', target: 62 },
+      SSR: { next: 'UR', target: 88 },
+    };
+    const info = nextMap[rarity];
+    if (info) {
+      const gap = Math.max(1, info.target - bondScore);
+      const canGainVideoPts = Math.max(0, 52 - videoPts);
+      if (canGainVideoPts >= gap) {
+        const triplesNeeded = Math.max(1, Math.ceil(gap / 6));
+        nextTierHint = `💡 去给猫巫近期 ${triplesNeeded} 期视频一键三连，回来点刷新即可直升 ${info.next}！`;
+      } else {
+        nextTierHint = `💡 入池后获同好共鸣贴贴或提升粉丝牌/充电，可继续晋升 ${info.next}！`;
+      }
+    }
+  }
+
   return {
     rarity,
     totalScore: bondScore,
     durationPts,
+    videoPts,
     medalPts: medalBasePts + medalLevelPts,
     chargePts,
     hitGoldenUrCombo,
+    nextTierHint,
     completenessPct: Math.min(100, Math.round((filledDims / 8) * 100)),
     synergyTitle: rel.isAuthor
       ? '猫巫星海之主'
@@ -426,38 +489,67 @@ const SEED_PROFILES = [
 
 function buildSeedRelationByRarity(rarity, idx) {
   if (rarity === 'UR') {
-    return {
-      isFollowing: true,
-      isOldFan: true,
-      followDays: 420 + (idx % 5) * 135,
-      hasFanMedal: true,
-      fanMedalName: '猫巫',
-      fanMedalLevel: 12 + (idx % 10),
-      isFanMedalActive: true,
-      isCharging: true,
-    };
+    return idx % 2 === 0
+      ? {
+          // Pure Video Die-hard UR (Zero spend, pure loyalty + triples!)
+          isFollowing: true,
+          isOldFan: true,
+          followDays: 520 + (idx % 5) * 120,
+          hasFanMedal: false,
+          fanMedalLevel: 0,
+          isCharging: false,
+          likedCount: 28,
+          coinedVideos: 16,
+          totalCoins: 24,
+          favoritedCount: 18,
+          tripleCount: 15,
+        }
+      : {
+          // Charging + Medal + 1yr+ UR
+          isFollowing: true,
+          isOldFan: true,
+          followDays: 420 + (idx % 5) * 110,
+          hasFanMedal: true,
+          fanMedalName: '猫巫',
+          fanMedalLevel: 12 + (idx % 8),
+          isFanMedalActive: true,
+          isCharging: true,
+          likedCount: 14,
+          coinedVideos: 9,
+          totalCoins: 12,
+          favoritedCount: 9,
+          tripleCount: 8,
+        };
   }
   if (rarity === 'SSR') {
     return idx % 2 === 0
       ? {
           isFollowing: true,
           isOldFan: true,
-          followDays: 390 + (idx % 6) * 65,
-          hasFanMedal: true,
-          fanMedalName: '猫巫',
-          fanMedalLevel: 9 + (idx % 7),
-          isFanMedalActive: true,
+          followDays: 390 + (idx % 6) * 55,
+          hasFanMedal: false,
+          fanMedalLevel: 0,
           isCharging: false,
+          likedCount: 10,
+          coinedVideos: 6,
+          totalCoins: 8,
+          favoritedCount: 5,
+          tripleCount: 5,
         }
       : {
           isFollowing: true,
           isOldFan: false,
-          followDays: 120 + (idx % 4) * 35,
+          followDays: 160 + (idx % 4) * 35,
           hasFanMedal: true,
           fanMedalName: '猫巫',
-          fanMedalLevel: 5 + (idx % 5),
+          fanMedalLevel: 9 + (idx % 5),
           isFanMedalActive: true,
-          isCharging: true,
+          isCharging: false,
+          likedCount: 6,
+          coinedVideos: 3,
+          totalCoins: 4,
+          favoritedCount: 3,
+          tripleCount: 2,
         };
   }
   if (rarity === 'SR') {
@@ -465,41 +557,57 @@ function buildSeedRelationByRarity(rarity, idx) {
       ? {
           isFollowing: true,
           isOldFan: true,
-          followDays: 380 + (idx % 7) * 50,
+          followDays: 380 + (idx % 7) * 45,
           hasFanMedal: false,
           fanMedalLevel: 0,
           isCharging: false,
+          likedCount: 2,
+          coinedVideos: 1,
+          totalCoins: 1,
+          favoritedCount: 1,
+          tripleCount: 1,
         }
       : {
           isFollowing: true,
           isOldFan: false,
-          followDays: 195 + (idx % 5) * 28,
-          hasFanMedal: true,
-          fanMedalName: '猫巫',
-          fanMedalLevel: 4 + (idx % 5),
-          isFanMedalActive: true,
+          followDays: 95 + (idx % 5) * 20,
+          hasFanMedal: false,
+          fanMedalLevel: 0,
           isCharging: false,
+          likedCount: 6,
+          coinedVideos: 4,
+          totalCoins: 5,
+          favoritedCount: 4,
+          tripleCount: 3,
         };
   }
   if (rarity === 'R') {
     return {
       isFollowing: true,
       isOldFan: false,
-      followDays: 36 + (idx % 6) * 18,
-      hasFanMedal: idx % 3 === 0,
-      fanMedalName: idx % 3 === 0 ? '猫巫' : '',
-      fanMedalLevel: idx % 3 === 0 ? 2 : 0,
-      isFanMedalActive: idx % 3 === 0,
+      followDays: 32 + (idx % 6) * 14,
+      hasFanMedal: false,
+      fanMedalLevel: 0,
       isCharging: false,
+      likedCount: 2,
+      coinedVideos: 1,
+      totalCoins: 1,
+      favoritedCount: 0,
+      tripleCount: 0,
     };
   }
   return {
     isFollowing: true,
     isOldFan: false,
-    followDays: 2 + (idx % 5) * 3,
+    followDays: 2 + (idx % 4) * 2,
     hasFanMedal: false,
     fanMedalLevel: 0,
     isCharging: false,
+    likedCount: 0,
+    coinedVideos: 0,
+    totalCoins: 0,
+    favoritedCount: 0,
+    tripleCount: 0,
   };
 }
 

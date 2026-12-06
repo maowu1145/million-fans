@@ -179,15 +179,164 @@ export async function requestBiliProfileAuth(existingCustomNick = '') {
   };
 }
 
+let cachedRecentAuthorAids = null;
+
 /**
- * Step 2: Check whether user follows UP主 @猫巫 (`mid: 89109687`) and read full `AuthorRelation`
- * (`isFollowing`, `isAuthor`, `isOldFan`, `followTime`, `hasFanMedal`, `fanMedalName`,
- * `fanMedalLevel`, `isFanMedalActive`, `isCharging`) via official `toy.getAuthorRelation()`.
+ * Fetches up to 50 of @猫巫's most recent public videos via `getAuthorVideoRange`
+ * (supports both `window.toy.getAuthorVideoRange` and `toy-sdk-rpc` host fallback).
+ */
+export async function fetchRecentAuthorVideoAids() {
+  if (Array.isArray(cachedRecentAuthorAids) && cachedRecentAuthorAids.length > 0) {
+    return cachedRecentAuthorAids;
+  }
+
+  const sdk = typeof window !== 'undefined' ? window.toy : null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const yearSec = 365 * 86400;
+
+  const callRange = async (rangeReq) => {
+    if (sdk && typeof sdk.getAuthorVideoRange === 'function') {
+      try {
+        const res = await Promise.resolve(sdk.getAuthorVideoRange(rangeReq));
+        const d = res?.items ? res : res?.data;
+        if (d && Array.isArray(d.items)) return d;
+      } catch {
+        // fallback below
+      }
+    }
+    if (isInToyIframe()) {
+      const rpc = await requestToyRpc({ kind: 'authorVideoRange', ...rangeReq }, 10000);
+      if (rpc?.payload?.ok && rpc.payload.data) {
+        const d = rpc.payload.data;
+        if (Array.isArray(d.items)) return d;
+      }
+    }
+    return null;
+  };
+
+  const collected = new Map();
+  const addItems = (items) => {
+    for (const it of items || []) {
+      const aid = Number(it?.aid);
+      if (Number.isSafeInteger(aid) && aid > 0 && !collected.has(aid)) {
+        collected.set(aid, {
+          aid,
+          publishTime: Number(it.publishTime) || 0,
+        });
+      }
+    }
+  };
+
+  // 1. Fetch past 365 days (ascending order, up to 50 items)
+  const firstStart = nowSec - yearSec;
+  const r1 = await callRange({ start: firstStart, end: nowSec });
+  if (r1) {
+    addItems(r1.items);
+    // If author posted >50 videos in the past year, advance start to capture the newest videos!
+    if (r1.hasMore && r1.items.length > 0) {
+      const lastPub = Number(r1.items[r1.items.length - 1]?.publishTime) || 0;
+      if (lastPub > firstStart && lastPub < nowSec) {
+        const r1Next = await callRange({ start: lastPub, end: nowSec });
+        if (r1Next) addItems(r1Next.items);
+      }
+    } else if (collected.size < 50) {
+      // If fewer than 50 videos in the past year, also include the preceding year so older bangers count!
+      const prevEnd = firstStart - 1;
+      const prevStart = prevEnd - yearSec;
+      const rPrev = await callRange({ start: prevStart, end: prevEnd });
+      if (rPrev) addItems(rPrev.items);
+    }
+  }
+
+  if (collected.size === 0) return [];
+
+  const latest50 = Array.from(collected.values())
+    .sort((a, b) => b.publishTime - a.publishTime)
+    .slice(0, 50)
+    .map((v) => v.aid);
+
+  cachedRecentAuthorAids = latest50;
+  return latest50;
+}
+
+/**
+ * Queries the current fan's likes, coins, favorites, and full triple-combos
+ * across @猫巫's recent videos (up to 50) via `getVideoUserActions` (zero popup!).
+ */
+export async function fetchUserVideoSupportStats() {
+  const aids = await fetchRecentAuthorVideoAids();
+  if (!aids || aids.length === 0) return null;
+
+  const batchAids = aids.slice(0, 50);
+  const sdk = typeof window !== 'undefined' ? window.toy : null;
+
+  const parseActions = (raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    const d = raw.items ? raw : raw.data;
+    if (!d || d.status === 'unsupported' || d.status === 'unavailable' || !Array.isArray(d.items)) {
+      return null;
+    }
+    let checkedVideos = 0;
+    let likedCount = 0;
+    let coinedVideos = 0;
+    let totalCoins = 0;
+    let favoritedCount = 0;
+    let tripleCount = 0;
+
+    for (const item of d.items) {
+      if (!item || item.status !== 'ok') continue;
+      checkedVideos += 1;
+      const liked = item.liked === true;
+      const coins = Math.min(2, Math.max(0, Math.floor(Number(item.coinCount) || 0)));
+      const faved = item.favorited === true;
+      if (liked) likedCount += 1;
+      if (coins > 0) {
+        coinedVideos += 1;
+        totalCoins += coins;
+      }
+      if (faved) favoritedCount += 1;
+      if (liked && coins >= 1 && faved) tripleCount += 1;
+    }
+
+    return {
+      checkedVideos: checkedVideos || batchAids.length,
+      likedCount,
+      coinedVideos,
+      totalCoins,
+      favoritedCount,
+      tripleCount,
+    };
+  };
+
+  if (sdk && typeof sdk.getVideoUserActions === 'function') {
+    try {
+      const res = await Promise.resolve(sdk.getVideoUserActions({ aids: batchAids }));
+      const parsed = parseActions(res);
+      if (parsed) return parsed;
+    } catch {
+      // fallback below
+    }
+  }
+
+  if (isInToyIframe()) {
+    const rpc = await requestToyRpc({ kind: 'videoUserActions', aids: batchAids }, 10000);
+    if (rpc?.payload?.ok && rpc.payload.data) {
+      const parsed = parseActions(rpc.payload.data);
+      if (parsed) return parsed;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Step 2: Check whether user follows UP主 @猫巫 (`mid: 89109687`), read `AuthorRelation`
+ * AND batch-check recent video triple-actions (`liked` / `coinCount` / `favorited`) in parallel!
  */
 export async function verifyAndFollowMaowu(fallbackDemoRelation = null) {
   const sdk = typeof window !== 'undefined' ? window.toy : null;
 
-  const parseRelation = (raw) => {
+  const parseRelation = (raw, videoStats = null) => {
     if (!raw || typeof raw !== 'object') return null;
     const top = raw.data && typeof raw.data === 'object' && typeof raw.status !== 'string' ? raw.data : raw;
     if (top.status === 'unsupported' || top.status === 'unavailable') {
@@ -225,6 +374,7 @@ export async function verifyAndFollowMaowu(fallbackDemoRelation = null) {
         fanMedalLevel: Number(d.fanMedalLevel) || 0,
         isFanMedalActive: Boolean(d.isFanMedalActive),
         isCharging: Boolean(d.isCharging),
+        ...(videoStats || {}),
         viaSdk: true,
       });
       return { supported: true, following: isFollowing, relation };
@@ -234,8 +384,11 @@ export async function verifyAndFollowMaowu(fallbackDemoRelation = null) {
 
   if (sdk && typeof sdk.getAuthorRelation === 'function') {
     try {
-      const res = await Promise.resolve(sdk.getAuthorRelation());
-      const parsed = parseRelation(res);
+      const [res, videoStats] = await Promise.all([
+        Promise.resolve(sdk.getAuthorRelation()),
+        fetchUserVideoSupportStats().catch(() => null),
+      ]);
+      const parsed = parseRelation(res, videoStats);
       if (parsed?.unauthorized) {
         return { verified: false, needLogin: true };
       }
@@ -252,9 +405,12 @@ export async function verifyAndFollowMaowu(fallbackDemoRelation = null) {
   }
 
   if (isInToyIframe()) {
-    const rpcEnvelope = await requestToyRpc({ kind: 'authorRelation' }, 12000);
+    const [rpcEnvelope, videoStats] = await Promise.all([
+      requestToyRpc({ kind: 'authorRelation' }, 12000),
+      fetchUserVideoSupportStats().catch(() => null),
+    ]);
     if (rpcEnvelope?.payload?.ok && rpcEnvelope.payload.data) {
-      const parsed = parseRelation(rpcEnvelope.payload.data);
+      const parsed = parseRelation(rpcEnvelope.payload.data, videoStats);
       if (parsed?.unauthorized) {
         return { verified: false, needLogin: true };
       }
@@ -271,12 +427,16 @@ export async function verifyAndFollowMaowu(fallbackDemoRelation = null) {
     fallbackDemoRelation || {
       isFollowing: true,
       isOldFan: false,
-      followDays: 210,
-      hasFanMedal: true,
-      fanMedalName: '猫巫',
-      fanMedalLevel: 6,
-      isFanMedalActive: true,
+      followDays: 185,
+      hasFanMedal: false,
+      fanMedalLevel: 0,
       isCharging: false,
+      checkedVideos: 50,
+      likedCount: 6,
+      coinedVideos: 4,
+      totalCoins: 5,
+      favoritedCount: 3,
+      tripleCount: 3,
       viaSdk: false,
     }
   );
