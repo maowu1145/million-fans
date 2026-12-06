@@ -5,17 +5,14 @@ import {
   evaluateFanCardRarity,
   computeTagResonance,
   hydrateFanCardFields,
-  formatFanShareCode,
   normalizeAuthorRelation,
 } from '../data/fanTagsAndPool.js';
 import { CARD_EXP_MAP, WORLD_STAGES, getWorldProgress } from '../data/worldLevels.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
 import {
-  decodePortableFanToken,
   cloudUpsertMyCard,
   cloudDrawRandomCard,
   cloudLikeCard,
-  cloudLookupCardByCode,
   cloudFetchLeaderboard,
   verifyAndFollowMaowu,
 } from './biliToyBridge.js';
@@ -350,40 +347,6 @@ export class MillionFansStore {
 
   getCard(id) {
     return this.getAllPoolCards().find((c) => c.id === id) || null;
-  }
-
-  async resolveCardByCode(rawInput) {
-    const txt = String(rawInput || '').trim();
-    if (!txt) return null;
-
-    // 1. Query real cloud server DB first (https://api.mowulemm.com/v1/million-fans/card)
-    const cloudCard = await cloudLookupCardByCode(txt);
-    if (cloudCard) {
-      this.state.importedCards[cloudCard.id] = cloudCard;
-      this._emit();
-      return cloudCard;
-    }
-
-    // 2. Check portable cross-player token (MWP-...)
-    const decoded = decodePortableFanToken(txt);
-    if (decoded) {
-      this.state.importedCards[decoded.id] = decoded;
-      this._emit();
-      return decoded;
-    }
-
-    // 3. Check local / starter pool MW00001 / bare number
-    const upper = txt.toUpperCase().replace(/^#/, '');
-    const pool = this.getAllPoolCards();
-    const direct = pool.find((c) => c.id.toUpperCase() === upper || formatFanShareCode(c) === upper);
-    if (direct) return direct;
-
-    const m = /(?:MW|LZ)?[-\s]*(\d{1,6})/.exec(upper);
-    if (!m) return null;
-    const num = Number(m[1]);
-    const c4 = `MW-${String(num).padStart(4, '0')}`;
-    const c5 = `MW-${String(num).padStart(5, '0')}`;
-    return pool.find((c) => c.id === c4 || c.id === c5) || null;
   }
 
   likeFanCard(cardId) {

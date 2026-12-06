@@ -72,9 +72,6 @@
             <span class="ws-bar"><i id="ws-bar-fill" style="width: 0%"></i></span>
           </button>
           <div class="sub-right-group">
-            <button class="glass-pill code-sub-pill" id="btn-top-lookup" type="button" title="输入粉丝编号召唤同好卡">
-              <span>#搜粉</span>
-            </button>
             <button class="glass-pill draws-pill" id="btn-resources" type="button" title="剩余偶遇次数">
               <span id="coins-count">剩余 25 次</span>
               <span class="pill-dot hidden" id="resources-dot"></span>
@@ -95,7 +92,6 @@
       <div class="gallery-overlay hidden" id="gallery-overlay">
         <div class="gallery-top-bar hidden" id="gallery-top-bar">
           <div class="gallery-top-filters" id="gallery-filters">
-            <button class="f-pill is-code-pill" id="btn-album-lookup" type="button"># 搜编号</button>
             <button class="f-pill active" data-filter="ALL" type="button">全部</button>
             <button class="f-pill" data-filter="FAV" type="button"><span class="px-slot" data-px="heartMini"></span> 收藏</button>
             <button class="f-pill" data-filter="UR" type="button">UR</button>
@@ -225,38 +221,6 @@
             </div>
           </div>
           <button class="onboarding-start-btn" id="btn-start-onboarding" type="button">明白啦 ✦</button>
-        </div>
-      </div>
-
-      <!-- EXCLUSIVE FAN CODE SEARCH MODAL -->
-      <div class="rank-backdrop lookup-backdrop hidden" id="code-lookup-modal">
-        <div class="rank-sheet lookup-sheet">
-          <div class="rank-head">
-            <div class="rank-title"># 输入粉丝编号 · 召唤同好卡</div>
-            <button class="rank-close" id="btn-close-lookup" type="button" aria-label="关闭">✕</button>
-          </div>
-          <div class="lookup-body">
-            <p class="lookup-desc">输入同好分享的专属编号（如 <b>MW00001</b>）或跨端星海通行码（<b>MWP-...</b>），即可直接召唤对方卡片：</p>
-            <div class="lookup-input-wrap">
-              <input
-                type="text"
-                class="lookup-input"
-                id="lookup-code-input"
-                placeholder="输入 MW00001 或粘贴 MWP 通行码"
-                maxlength="600"
-                autocomplete="off"
-              />
-              <button type="button" class="lookup-paste-btn" id="btn-lookup-paste">粘贴</button>
-            </div>
-            <div class="lookup-error hidden" id="lookup-error">未找到对应编号的粉丝卡，请核对编号</div>
-            <div class="lookup-samples">
-              <span class="lookup-sample-label">试试星海同好：</span>
-              <button type="button" class="lookup-sample-chip" data-sample="MW00001">MW00001</button>
-              <button type="button" class="lookup-sample-chip" data-sample="MW00005">MW00005</button>
-              <button type="button" class="lookup-sample-chip" data-sample="MW00013">MW00013</button>
-            </div>
-            <button type="button" class="lookup-submit-btn" id="btn-lookup-submit">立即召唤同好卡 ▸</button>
-          </div>
         </div>
       </div>
 

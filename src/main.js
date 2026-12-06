@@ -1,8 +1,7 @@
 import { RARITIES, RARITY_ORDER, CATEGORIES } from './data/packs.js';
 import { WORLD_STAGES } from './data/worldLevels.js';
-import { formatFanShareCode, computeTagResonance } from './data/fanTagsAndPool.js';
+import { computeTagResonance } from './data/fanTagsAndPool.js';
 import { store } from './game/store.js';
-import { encodePortableFanToken } from './game/biliToyBridge.js';
 import { sfx } from './audio/sfx.js';
 import { BGM_TRACKS } from './audio/bgmTracks.js';
 import { LuminousOrbCanvas } from './ui/orbCanvas.js';
@@ -163,50 +162,6 @@ async function triggerDrawBatch(count = 1) {
   updateTopAndBag();
 }
 
-async function copyCardCodeToClipboard(card, btnEl) {
-  const code = formatFanShareCode(card);
-  const copyPayload = card.isMine ? encodePortableFanToken(card) || code : code;
-  let ok = false;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(copyPayload);
-      ok = true;
-    }
-  } catch {
-    // fallback below
-  }
-  if (!ok) {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = copyPayload;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    } catch {
-      // ignore
-    }
-  }
-  sfx.playChargeStep(3);
-  if (btnEl) {
-    const orig = btnEl.dataset.origLabel || btnEl.innerHTML;
-    btnEl.dataset.origLabel = orig;
-    btnEl.classList.add('is-copied');
-    btnEl.textContent = '✓ 已复制';
-    setTimeout(() => {
-      btnEl.classList.remove('is-copied');
-      btnEl.innerHTML = orig;
-    }, 1500);
-  }
-  showEvolutionBanner(
-    card.isMine
-      ? `📋 已复制你的星海通行码（#${code}），发给好友粘贴即可直接召唤你的卡片！`
-      : `📋 已复制同好编号 #${code}！`
-  );
-}
-
 // ================= FAN LUXURY CARD BUILDER =================
 function buildArtCard(card, { isNew = false, isMystery = false, missedStamp = false } = {}) {
   const effectiveRarityKey = isMystery ? 'SR' : card.rarity;
@@ -217,7 +172,6 @@ function buildArtCard(card, { isNew = false, isMystery = false, missedStamp = fa
   const fallbackPixelUrl = createPixelIconDataUrl(card.avatarEmoji || card.icon || '🐱');
   const avatarSrc = card.avatarUrl || fallbackPixelUrl;
   const catPixelUrl = createCategoryPixelIconUrl(card.category || 'cosmos');
-  const shareCode = formatFanShareCode(card);
 
   const resObj =
     store.state.myCard && !card.isMine ? computeTagResonance(store.state.myCard, card) : null;
@@ -335,12 +289,7 @@ function buildArtCard(card, { isNew = false, isMystery = false, missedStamp = fa
         <div class="card-origin">
           <span><img class="card-cat-sprite" src="${catPixelUrl}" alt="" />♥ 共鸣 <b class="fan-likes-num">${isMystery ? '??' : card.likes || 1}</b></span>
           <div class="card-origin-right">
-            ${
-              isMystery
-                ? `<span class="mystery-code-mask">#MW?????</span>`
-                : `<button type="button" class="card-code-btn" title="点击复制编号或通行码">#${shareCode}<i class="code-copy-tag"> 复制</i></button>
-                   <button type="button" class="card-expand-btn" aria-label="完整档案">名片</button>`
-            }
+            ${isMystery ? '' : `<button type="button" class="card-expand-btn" aria-label="完整档案">详情</button>`}
           </div>
         </div>
       </div>
@@ -373,13 +322,6 @@ function buildArtCard(card, { isNew = false, isMystery = false, missedStamp = fa
     sfx.playTap();
     favBtn.classList.toggle('faved', faved);
     favBtn.innerHTML = pixelHeartSvg(faved);
-  });
-
-  const codeBtn = wrapper.querySelector('.card-code-btn');
-  codeBtn?.addEventListener('pointerdown', (e) => e.stopPropagation());
-  codeBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    copyCardCodeToClipboard(card, codeBtn);
   });
 
   const expandBtn = wrapper.querySelector('.card-expand-btn');
@@ -871,7 +813,6 @@ function renderAlbumActiveCardDetail() {
   const { card } = activeItem;
   const r = RARITIES[card.rarity] || RARITIES.R;
   const avUrl = card.avatarUrl || createPixelIconDataUrl(card.avatarEmoji || '🐱');
-  const shareCode = formatFanShareCode(card);
 
   const albumSim =
     !card.isMine && store.state.myCard ? computeTagResonance(store.state.myCard, card).similarityPct : null;
@@ -886,7 +827,6 @@ function renderAlbumActiveCardDetail() {
             <span class="album-detail-rarity" style="color:${r.color};border-color:${r.color}55;background:${r.color}14">${r.key} · ${r.label}</span>
             ${albumSim !== null ? `<span class="album-detail-pill" style="color:#be185d;font-weight:800">🎯 相似度 ${albumSim}%</span>` : ''}
             <span class="album-detail-pill">♥ 共鸣 ${card.likes || 1}</span>
-            <button type="button" class="detail-copy-code-btn" id="btn-album-copy-code">#${shareCode} · 复制</button>
           </div>
           <div class="album-detail-index">第 ${galleryIndex + 1} / ${galleryItems.length} 位同好 · ${card.honorSummary || card.fanBadge} · ${card.synergyTitle}</div>
         </div>
@@ -902,8 +842,6 @@ function renderAlbumActiveCardDetail() {
       </div>
     </div>
   `;
-  const albumCopyBtn = backpackGridEl.querySelector('#btn-album-copy-code');
-  albumCopyBtn?.addEventListener('click', () => copyCardCodeToClipboard(card, albumCopyBtn));
 }
 
 function openAlbumCardZoom(card) {
@@ -931,7 +869,6 @@ function openTriviaDetail(card) {
   if (!triviaDetailModalEl || !triviaDetailBodyEl) return;
   const r = RARITIES[card.rarity] || RARITIES.R;
   const avUrl = card.avatarUrl || createPixelIconDataUrl(card.avatarEmoji || '🐱');
-  const shareCode = formatFanShareCode(card);
 
   const detailSim =
     !card.isMine && store.state.myCard ? computeTagResonance(store.state.myCard, card) : null;
@@ -948,7 +885,6 @@ function openTriviaDetail(card) {
         ${detailSim ? `<span class="trivia-detail-meta-pill" style="background:#fdf2f8;color:#be185d;border-color:#fbcfe8;font-weight:800">🎯 与你相似度 ${detailSim.similarityPct}%</span>` : ''}
         <span class="trivia-detail-meta-pill">${card.fanBadge}</span>
         <span class="trivia-detail-meta-pill">♥ 共鸣 ${card.likes || 1}</span>
-        <button type="button" class="detail-copy-code-btn" id="btn-modal-copy-code">#${shareCode} · 复制</button>
       </div>
     </div>
     <h3 class="trivia-detail-title">${card.nickname} · <small style="color:#7c3aed">${card.synergyTitle}</small></h3>
@@ -970,8 +906,6 @@ function openTriviaDetail(card) {
     </div>
   `;
   triviaDetailModalEl.classList.remove('hidden');
-  const modalCopyBtn = triviaDetailBodyEl.querySelector('#btn-modal-copy-code');
-  modalCopyBtn?.addEventListener('click', () => copyCardCodeToClipboard(card, modalCopyBtn));
 }
 
 function closeTriviaDetail() {
@@ -1184,7 +1118,7 @@ function renderPopularityLeaderboard() {
         <div class="rank-me-left">
           <div class="rank-me-name">
             <span>${me.nickname}</span>
-            <span style="font-size:11px;color:${r.color};font-weight:800">${r.key} · #${formatFanShareCode(me)}</span>
+            <span style="font-size:11px;color:${r.color};font-weight:800">${r.key} · ${r.label}</span>
           </div>
           <div class="rank-me-sub">${me.fanBadge} · ${me.synergyTitle} · 星海共鸣 ♥ ${me.likes}</div>
         </div>
@@ -1761,79 +1695,6 @@ function bindEvents() {
   });
   achModalEl?.addEventListener('click', (e) => {
     if (e.target === achModalEl) achModalEl.classList.add('hidden');
-  });
-
-  // Fan Code Lookup Modal
-  const lookupModalEl = document.getElementById('code-lookup-modal');
-  const lookupInputEl = document.getElementById('lookup-code-input');
-  const lookupErrorEl = document.getElementById('lookup-error');
-  const btnLookupSubmitEl = document.getElementById('btn-lookup-submit');
-
-  const openCodeLookupModal = (e) => {
-    e?.stopPropagation?.();
-    sfx.playTap();
-    lookupErrorEl?.classList.add('hidden');
-    lookupModalEl?.classList.remove('hidden');
-    setTimeout(() => lookupInputEl?.focus(), 60);
-  };
-
-  const closeCodeLookupModal = () => {
-    sfx.playTap();
-    lookupModalEl?.classList.add('hidden');
-  };
-
-  const submitCodeLookup = async () => {
-    const val = lookupInputEl?.value || '';
-    if (!val.trim()) {
-      lookupErrorEl?.classList.remove('hidden');
-      if (lookupErrorEl) lookupErrorEl.textContent = '请先输入粉丝编号（如 MW00001）或粘贴通行码';
-      return;
-    }
-    const found = await store.resolveCardByCode(val);
-    if (!found) {
-      sfx.playTap();
-      lookupErrorEl?.classList.remove('hidden');
-      if (lookupErrorEl) lookupErrorEl.textContent = '未找到该编号对应的同好卡，请核对编号';
-      return;
-    }
-    lookupErrorEl?.classList.add('hidden');
-    lookupModalEl?.classList.add('hidden');
-    sfx.playOrbBurst(found.rarity === 'UR' || found.rarity === 'SSR' ? found.rarity : 'SR', 2);
-    openAlbumCardZoom(found);
-  };
-
-  document.getElementById('btn-home-lookup')?.addEventListener('click', openCodeLookupModal);
-  document.getElementById('btn-top-lookup')?.addEventListener('click', openCodeLookupModal);
-  document.getElementById('btn-album-lookup')?.addEventListener('click', openCodeLookupModal);
-  document.getElementById('btn-close-lookup')?.addEventListener('click', closeCodeLookupModal);
-  lookupModalEl?.addEventListener('click', (e) => {
-    if (e.target === lookupModalEl) closeCodeLookupModal();
-  });
-  btnLookupSubmitEl?.addEventListener('click', submitCodeLookup);
-  lookupInputEl?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') submitCodeLookup();
-  });
-  document.getElementById('btn-lookup-paste')?.addEventListener('click', async () => {
-    sfx.playTap();
-    try {
-      const clip = await navigator.clipboard?.readText?.();
-      if (clip && lookupInputEl) {
-        lookupInputEl.value = clip.trim();
-        lookupErrorEl?.classList.add('hidden');
-      }
-    } catch {
-      lookupInputEl?.focus();
-    }
-  });
-  lookupModalEl?.querySelectorAll('.lookup-sample-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      sfx.playTap();
-      if (lookupInputEl) {
-        lookupInputEl.value = chip.dataset.sample || 'MW00001';
-        lookupErrorEl?.classList.add('hidden');
-        submitCodeLookup();
-      }
-    });
   });
 
   // Audio unlock & BGM Jukebox

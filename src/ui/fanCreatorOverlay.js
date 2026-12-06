@@ -1,5 +1,5 @@
 import { RARITIES } from '../data/packs.js';
-import { TAG_DIMENSIONS, formatFanShareCode } from '../data/fanTagsAndPool.js';
+import { TAG_DIMENSIONS } from '../data/fanTagsAndPool.js';
 import { createPixelIconDataUrl } from './cardArt.js';
 import { requestBiliProfileAuth, verifyAndFollowMaowu, openMaowuBiliSpace } from '../game/biliToyBridge.js';
 
@@ -409,11 +409,10 @@ export function createFanCreatorOverlay({ store, sfx, buildCardEl, onToast, onEn
       }
       const { card: saved, isFirstSubmit } = res;
       sfx.playOrbBurst(saved.rarity === 'UR' || saved.rarity === 'SSR' ? saved.rarity : 'SR', 3);
-      const code = formatFanShareCode(saved);
       onToast?.(
         isFirstSubmit
-          ? `🎉 你的 ${saved.rarity} 粉丝卡 #${code} 已存入云端百万卡池！轻点猫巫即可偶遇同好`
-          : `✨ 已同步更新你的云端专属粉丝卡 #${code}`
+          ? `🎉 你的 ${saved.rarity} 粉丝卡已存入云端百万卡池！轻点猫巫即可偶遇同好`
+          : `✨ 已同步更新你的云端专属粉丝卡`
       );
       overlayEl?.classList.add('hidden');
       onEnterPlanet?.();

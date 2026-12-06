@@ -1,5 +1,4 @@
 import { RARITIES } from '../data/packs.js';
-import { formatFanShareCode } from '../data/fanTagsAndPool.js';
 import { createPixelIconDataUrl, renderCardSceneFrame } from './cardArt.js';
 import { encodeQrMatrix } from './qrEncoder.js';
 
@@ -137,7 +136,6 @@ export async function generateFanCardPosterBlob(card, shareUrl = TOY_SHARE_URL) 
   ctx.fillRect(0, 0, W, H);
 
   const r = RARITIES[card.rarity] || RARITIES.R;
-  const code = formatFanShareCode(card);
   const font = `'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`;
 
   const cardX = 48;
@@ -203,11 +201,11 @@ export async function generateFanCardPosterBlob(card, shareUrl = TOY_SHARE_URL) 
   ctx.textBaseline = 'middle';
   ctx.fillText(`${r.key} · ${r.label}`, inX + 110, inY + 45);
 
-  drawRoundedRect(ctx, inX + inW - 186, inY + 24, 160, 42, 21);
+  drawRoundedRect(ctx, inX + inW - 196, inY + 24, 170, 42, 21);
   ctx.fillStyle = 'rgba(255,255,255,0.94)';
   ctx.fill();
   ctx.fillStyle = '#7c3aed';
-  ctx.fillText(`#${code}`, inX + inW - 106, inY + 45);
+  ctx.fillText(card.isMine ? '🪪 专属粉丝证' : '✦ 星海同好卡', inX + inW - 111, inY + 45);
 
   // Center Avatar Box (supports real Bilibili photo avatar or crisp pixel avatar!)
   const avSize = 124;
@@ -320,7 +318,7 @@ export async function generateFanCardPosterBlob(card, shareUrl = TOY_SHARE_URL) 
 
   ctx.fillStyle = '#64748b';
   ctx.font = `600 19px ${font}`;
-  ctx.fillText(`输入编号 #${code} 可直接召唤我的卡片`, cardX + 30, footY + 130);
+  ctx.fillText('B站搜索 @猫巫 即可打开互动小玩具互抽同好卡', cardX + 30, footY + 130);
 
   const qrSize = 144;
   const qrX = cardX + cardW - qrSize - 26;
@@ -342,8 +340,9 @@ export async function shareTriviaCard(card, onToast) {
     return;
   }
 
-  const code = formatFanShareCode(card);
-  const filename = `百万粉之一-${code}.png`;
+  const r = RARITIES[card.rarity] || RARITIES.R;
+  const safeName = String(card.nickname || '猫巫粉丝卡').replace(/[\\/:*?"<>|]/g, '_');
+  const filename = `百万粉之一-${safeName}.png`;
   const file = new File([blob], filename, { type: 'image/png' });
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
   const isInAppWebView = /BiliApp|BiliHarmony|MicroMessenger|QQ\//i.test(ua);
@@ -354,7 +353,7 @@ export async function shareTriviaCard(card, onToast) {
         await navigator.share({
           files: [file],
           title: '百万粉之一 · 猫巫粉丝卡',
-          text: `我是猫巫百万粉之一 #${code}，快来星海抽我的卡片！`,
+          text: `我是猫巫百万粉之一（${r.key} · ${r.label}），快来星海偶遇同好！`,
         });
         onToast?.('✨ 分享成功！');
         return;

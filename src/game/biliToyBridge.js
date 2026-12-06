@@ -523,16 +523,6 @@ export async function cloudLikeCard(cardId) {
   });
 }
 
-export async function cloudLookupCardByCode(code) {
-  const clientKey = getOrCreateClientKey();
-  const qs = `code=${encodeURIComponent(code)}&clientKey=${encodeURIComponent(clientKey)}`;
-  const data = await fetchJson(`${CLOUD_API_BASE}/card?${qs}`);
-  if (data?.ok && data.card) {
-    return hydrateFanCardFields(data.card);
-  }
-  return null;
-}
-
 export async function cloudFetchLeaderboard(limit = 30) {
   const clientKey = getOrCreateClientKey();
   const qs = `limit=${limit}&clientKey=${encodeURIComponent(clientKey)}`;
@@ -546,53 +536,4 @@ export async function cloudFetchLeaderboard(limit = 30) {
     };
   }
   return null;
-}
-
-export function encodePortableFanToken(card) {
-  try {
-    const payload = {
-      i: card.id,
-      n: card.nickname,
-      e: card.avatarEmoji || '🐱',
-      r: card.rarity || 'SR',
-      s: card.synergyTitle || '猫巫星海旅人',
-      h: card.honorSummary || '',
-      l: card.likes || 1,
-      t: card.tags || {},
-    };
-    const json = JSON.stringify(payload);
-    const b64 = btoa(unescape(encodeURIComponent(json)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
-    return `MWP-${b64}`;
-  } catch {
-    return '';
-  }
-}
-
-export function decodePortableFanToken(rawText) {
-  try {
-    const m = /MWP-([A-Za-z0-9\-_]+)/.exec(String(rawText || '').trim());
-    if (!m) return null;
-    let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
-    while (b64.length % 4 !== 0) b64 += '=';
-    const json = decodeURIComponent(escape(atob(b64)));
-    const p = JSON.parse(json);
-    if (!p || !p.n || !p.t) return null;
-    return hydrateFanCardFields({
-      id: p.i && /^MW-\d+$/.test(p.i) ? p.i : `MW-${1000 + Math.floor(Math.random() * 8999)}`,
-      nickname: String(p.n).slice(0, 18),
-      avatarUrl: null,
-      avatarEmoji: p.e || '🐱',
-      rarity: p.r || 'SR',
-      synergyTitle: p.s || '猫巫星海旅人',
-      honorSummary: p.h || '',
-      likes: Number(p.l) || 1,
-      tags: p.t,
-      isImported: true,
-    });
-  } catch {
-    return null;
-  }
 }
