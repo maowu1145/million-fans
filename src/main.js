@@ -150,15 +150,10 @@ async function triggerDrawBatch(count = 1) {
     return;
   }
   const { items, highestRarity } = res;
-  const first = items[0]?.card;
 
-  orbCanvas.triggerBurst(highestRarity, 2);
-  sfx.playOrbBurst(highestRarity, 2);
-
-  if (first?.resonanceCrit) {
-    const pctTxt = typeof first.similarityPct === 'number' ? `相似度 ${first.similarityPct}%` : '灵魂同频';
-    showEvolutionBanner(`💖 ${pctTxt} 暴击（${(first.resonanceMatches || []).slice(0, 2).join(' · ')}）！稀有度升阶！`);
-  }
+  // Mystery violet burst on spawn so we NEVER spoil SSR/UR before the player guesses!
+  orbCanvas.triggerBurst(highestRarity || 'SR', 2);
+  sfx.playOrbBurst('SR', 2);
 
   setTimeout(() => {
     openRevealFlow(items);
@@ -213,11 +208,12 @@ async function copyCardCodeToClipboard(card, btnEl) {
 }
 
 // ================= FAN LUXURY CARD BUILDER =================
-function buildArtCard(card, { isNew = false } = {}) {
-  const r = RARITIES[card.rarity] || RARITIES.R;
-  const isFav = Boolean(store.state.collection[card.id]?.favorite);
-  const isHighTier = ['SR', 'SSR', 'UR'].includes(card.rarity);
-  const isTopTier = card.rarity === 'SSR' || card.rarity === 'UR';
+function buildArtCard(card, { isNew = false, isMystery = false, missedStamp = false } = {}) {
+  const effectiveRarityKey = isMystery ? 'SR' : card.rarity;
+  const r = RARITIES[effectiveRarityKey] || RARITIES.R;
+  const isFav = !isMystery && Boolean(store.state.collection[card.id]?.favorite);
+  const isHighTier = !isMystery && ['SR', 'SSR', 'UR'].includes(card.rarity);
+  const isTopTier = !isMystery && (card.rarity === 'SSR' || card.rarity === 'UR');
   const fallbackPixelUrl = createPixelIconDataUrl(card.avatarEmoji || card.icon || '🐱');
   const avatarSrc = card.avatarUrl || fallbackPixelUrl;
   const catPixelUrl = createCategoryPixelIconUrl(card.category || 'cosmos');
@@ -242,12 +238,13 @@ function buildArtCard(card, { isNew = false } = {}) {
     `
     : '';
 
-  const ringsHtml =
-    card.rarity === 'N'
-      ? '<div class="card-art-ring"></div>'
-      : card.rarity === 'R'
-      ? '<div class="card-art-ring"></div><div class="card-art-ring-inner"></div>'
-      : '<div class="card-art-ring"></div><div class="card-art-ring-inner"></div><div class="card-art-ring-outer"></div>';
+  const ringsHtml = isMystery
+    ? '<div class="card-art-ring"></div><div class="card-art-ring-inner"></div>'
+    : card.rarity === 'N'
+    ? '<div class="card-art-ring"></div>'
+    : card.rarity === 'R'
+    ? '<div class="card-art-ring"></div><div class="card-art-ring-inner"></div>'
+    : '<div class="card-art-ring"></div><div class="card-art-ring-inner"></div><div class="card-art-ring-outer"></div>';
 
   const chipsHtml = (card.chipList || [])
     .slice(0, 6)
@@ -268,41 +265,57 @@ function buildArtCard(card, { isNew = false } = {}) {
       ? `<div class="fan-resonance-pill">🪪 我的专属百万粉档案卡</div>`
       : '';
 
+  const topChipHtml = isMystery
+    ? `<span class="rarity-chip is-mystery-chip">
+         <span class="rarity-dot" style="background:#8B5CF6;box-shadow:0 0 10px #8B5CF6"></span>
+         <span>🔮 ? · 盲猜稀有度</span>
+       </span>`
+    : `<span class="rarity-chip">
+         <span class="rarity-dot" style="background:${r.color};box-shadow:0 0 10px ${r.color}"></span>
+         <span>${r.key} · ${r.label}</span>
+         ${isNew ? '<span class="new-dot">NEW</span>' : card.isMine ? '<span class="new-dot">ME</span>' : ''}
+       </span>`;
+
+  const topActionsHtml = isMystery
+    ? `<div class="card-top-actions"><span class="mystery-lock-pill">🔒 猜对可收服</span></div>`
+    : `<div class="card-top-actions">
+         <button type="button" class="share-icon-btn" aria-label="生成粉丝证海报" title="生成粉丝证海报">
+           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+             <circle cx="12" cy="3.2" r="2"/>
+             <circle cx="4" cy="8" r="2"/>
+             <circle cx="12" cy="12.8" r="2"/>
+             <path d="M5.8 7l4.4-2.8M5.8 9l4.4 2.8"/>
+           </svg>
+         </button>
+         <button type="button" class="fav-icon-btn ${isFav ? 'faved' : ''}" aria-label="收藏同好">
+           ${pixelHeartSvg(isFav)}
+         </button>
+       </div>`;
+
+  const subBadgeText = isMystery
+    ? `🪪 TA自称：${card.fanBadge || '百万前见证者'} · ${card.synergyTitle || '猫巫星海旅人'}`
+    : `✦ ${card.honorSummary || card.fanBadge || '百万前见证者'} · ${card.synergyTitle || '猫巫星海旅人'}`;
+
   const wrapper = document.createElement('div');
-  wrapper.className = `art-card rarity-${card.rarity}`;
+  wrapper.className = `art-card ${isMystery ? 'rarity-MYSTERY' : `rarity-${card.rarity}`}${missedStamp ? ' is-missed-card' : ''}`;
   wrapper.innerHTML = `
     <div class="art-card-surface">
       <div class="swipe-stamp swipe-stamp-left">擦肩路过 👋</div>
       <div class="swipe-stamp swipe-stamp-right">有缘贴贴 ✨</div>
+      ${missedStamp ? '<div class="missed-card-ribbon">💦 鉴定走眼 · 未能收服</div>' : ''}
       <div class="card-foil-pattern"></div>
       <div class="card-inner-frame"></div>
       ${isHighTier ? '<div class="card-foil-beam"></div>' : ''}
 
       <div class="card-hero-scene">
-        <canvas class="card-live-bg" width="96" height="72" data-card-id="${card.id}"></canvas>
+        <canvas class="card-live-bg" width="96" height="72" data-card-id="${card.id}" data-mystery="${isMystery ? '1' : '0'}"></canvas>
         <div class="card-top">
-          <span class="rarity-chip">
-            <span class="rarity-dot" style="background:${r.color};box-shadow:0 0 10px ${r.color}"></span>
-            <span>${r.key} · ${r.label}</span>
-            ${isNew ? '<span class="new-dot">NEW</span>' : card.isMine ? '<span class="new-dot">ME</span>' : ''}
-          </span>
-          <div class="card-top-actions">
-            <button type="button" class="share-icon-btn" aria-label="生成粉丝证海报" title="生成粉丝证海报">
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="3.2" r="2"/>
-                <circle cx="4" cy="8" r="2"/>
-                <circle cx="12" cy="12.8" r="2"/>
-                <path d="M5.8 7l4.4-2.8M5.8 9l4.4 2.8"/>
-              </svg>
-            </button>
-            <button type="button" class="fav-icon-btn ${isFav ? 'faved' : ''}" aria-label="收藏同好">
-              ${pixelHeartSvg(isFav)}
-            </button>
-          </div>
+          ${topChipHtml}
+          ${topActionsHtml}
         </div>
 
         <div class="card-crest-wrap">
-          <div class="card-art-glow" style="background:${r.color}"></div>
+          <div class="card-art-glow" style="background:${isMystery ? '#8B5CF6' : r.color}"></div>
           ${ringsHtml}
           ${sparklesHtml}
           <div class="card-medallion">
@@ -313,17 +326,21 @@ function buildArtCard(card, { isNew = false } = {}) {
       </div>
 
       <div class="card-content">
-        <div class="card-divider"><span></span><i>✦</i><span></span></div>
+        <div class="card-divider"><span></span><i>${isMystery ? '?' : '✦'}</i><span></span></div>
         <h2 class="card-title">${card.nickname || card.title}</h2>
-        <div class="fan-card-subbadge">✦ ${card.honorSummary || card.fanBadge || '百万前见证者'} · ${card.synergyTitle || '猫巫星海旅人'}</div>
+        <div class="fan-card-subbadge">${subBadgeText}</div>
         <div class="fan-card-chips-wrap">${chipsHtml}</div>
         <div class="card-punchline">“${card.mindBlown}”</div>
 
         <div class="card-origin">
-          <span><img class="card-cat-sprite" src="${catPixelUrl}" alt="" />♥ 共鸣 <b class="fan-likes-num">${card.likes || 1}</b></span>
+          <span><img class="card-cat-sprite" src="${catPixelUrl}" alt="" />♥ 共鸣 <b class="fan-likes-num">${isMystery ? '??' : card.likes || 1}</b></span>
           <div class="card-origin-right">
-            <button type="button" class="card-code-btn" title="点击复制编号或通行码">#${shareCode}<i class="code-copy-tag"> 复制</i></button>
-            <button type="button" class="card-expand-btn" aria-label="完整档案">名片</button>
+            ${
+              isMystery
+                ? `<span class="mystery-code-mask">#MW?????</span>`
+                : `<button type="button" class="card-code-btn" title="点击复制编号或通行码">#${shareCode}<i class="code-copy-tag"> 复制</i></button>
+                   <button type="button" class="card-expand-btn" aria-label="完整档案">名片</button>`
+            }
           </div>
         </div>
       </div>
@@ -340,7 +357,7 @@ function buildArtCard(card, { isNew = false } = {}) {
 
   const liveBgCanvas = wrapper.querySelector('canvas.card-live-bg');
   const bgCtx = liveBgCanvas?.getContext('2d');
-  if (bgCtx) renderCardSceneFrame(bgCtx, card, 0);
+  if (bgCtx) renderCardSceneFrame(bgCtx, isMystery ? { ...card, rarity: 'SR' } : card, 0);
 
   wrapper.querySelector('.share-icon-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -521,6 +538,140 @@ expCardBarWrapEl?.addEventListener('pointerdown', () => {
   }
 });
 
+const rarityGuessDockEl = document.getElementById('rarity-guess-dock');
+let revealGuessPending = false;
+let lastGuessVerdict = null;
+
+const GUESS_TIER_SHORT = {
+  N: '初遇',
+  R: '常驻',
+  SR: '铁杆',
+  SSR: '璀璨',
+  UR: '天选',
+};
+
+function renderRarityGuessDock(card) {
+  if (!rarityGuessDockEl) return;
+  const streak = store.state.judgeStreak || 0;
+  const best = store.state.bestJudgeStreak || 0;
+  const clue = card.radarClue || '🔮 猫巫雷达：仔细观察 TA 的自称与标签，猜猜真实稀有度！';
+
+  const btnsHtml = RARITY_ORDER.map((rKey) => {
+    const r = RARITIES[rKey];
+    return `
+      <button type="button" class="rg-tier-btn rg-${rKey}" data-guess="${rKey}" style="--rg-col:${r.color}">
+        <span class="rg-tier-key">${rKey}</span>
+        <span class="rg-tier-sub">${GUESS_TIER_SHORT[rKey]}</span>
+      </button>
+    `;
+  }).join('');
+
+  rarityGuessDockEl.innerHTML = `
+    <div class="rg-head-row">
+      <span class="rg-prompt">👁️ 猜对 TA 的真实等级即可收服卡片！</span>
+      <span class="rg-streak-pill">🔥 连胜 ${streak}${best > 0 ? ` · 最高 ${best}` : ''}</span>
+    </div>
+    <div class="rg-clue-box">${clue}</div>
+    <div class="rg-btn-row">${btnsHtml}</div>
+  `;
+  rarityGuessDockEl.classList.remove('hidden');
+
+  rarityGuessDockEl.querySelectorAll('.rg-tier-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!revealGuessPending) return;
+      handleRarityGuess(card, btn.dataset.guess);
+    });
+  });
+}
+
+function exitRevealToMaowu(likeTargetCard = null, gainedRarity = null) {
+  dismissSwipeGuide();
+  if (likeTargetCard?.id) {
+    store.likeFanCard(likeTargetCard.id);
+    sfx.playChargeStep(4);
+    showEvolutionBanner(`💖 有缘贴贴！已为「${likeTargetCard.nickname || '同好'}」点亮 +1 星海共鸣`);
+  } else {
+    sfx.playTap();
+  }
+  rarityGuessDockEl?.classList.add('hidden');
+  revealGuessPending = false;
+  galleryOverlayEl.classList.add('hidden');
+  galleryMode = null;
+  orbCanvas.setWorldLevel(store.getWorldStatus().level);
+  orbCanvas.setOrbVisible(true);
+  renderExpCardBar();
+  if (gainedRarity) pulseMiniExpCard(gainedRarity);
+  updateTopAndBag();
+}
+
+function handleRarityGuess(card, guessedRarity) {
+  revealGuessPending = false;
+  const verdict = store.submitRarityGuess(card.id, guessedRarity);
+  if (!verdict) return;
+  lastGuessVerdict = verdict;
+
+  const activeSlot = carouselStageEl.querySelector('.carousel-slot.active');
+  if (activeSlot) {
+    activeSlot.innerHTML = '';
+    const unsealedEl = buildArtCard(verdict.card, {
+      isNew: verdict.correct && verdict.isNew,
+      isMystery: false,
+      missedStamp: !verdict.correct,
+    });
+    unsealedEl.classList.add('card-unseal-pop');
+    activeSlot.appendChild(unsealedEl);
+  }
+
+  const trueR = RARITIES[verdict.trueRarity] || RARITIES.R;
+  if (verdict.correct) {
+    sfx.playOrbBurst(verdict.trueRarity, 3);
+    orbCanvas.triggerBurst(verdict.trueRarity, 3);
+
+    const bonusParts = [];
+    if (verdict.expCardsGranted > 1) bonusParts.push(`经验卡 ×${verdict.expCardsGranted}`);
+    if (verdict.streakBonusDraws > 0) bonusParts.push(`🎁 ${verdict.streak}连胜奖 +${verdict.streakBonusDraws}次偶遇`);
+    const bonusTxt = bonusParts.length > 0 ? `（${bonusParts.join(' · ')}）` : '';
+
+    rarityGuessDockEl.innerHTML = `
+      <div class="rg-verdict-box is-win">
+        <div class="rg-verdict-title">🎉 眼力神准！成功收服【${trueR.key} · ${trueR.label}】${bonusTxt}</div>
+        <div class="rg-verdict-sub">🔥 当前 ${verdict.streak} 连胜 · 真实资历：${verdict.card.honorSummary || verdict.card.fanBadge}</div>
+        <div class="rg-action-row">
+          <button type="button" class="rg-act-btn is-like" id="btn-rg-like-next">💖 贴贴同好并收下</button>
+          <button type="button" class="rg-act-btn is-next" id="btn-rg-just-next">收入名册 · 继续 ▸</button>
+        </div>
+      </div>
+    `;
+    rarityGuessDockEl.querySelector('#btn-rg-like-next')?.addEventListener('click', () => {
+      exitRevealToMaowu(verdict.card, verdict.trueRarity);
+    });
+    rarityGuessDockEl.querySelector('#btn-rg-just-next')?.addEventListener('click', () => {
+      exitRevealToMaowu(null, verdict.trueRarity);
+    });
+
+    if (tutorialStep === 'tap_orb_1' || tutorialStep === 'swipe_1') {
+      setTutorialStep('feed_card');
+    }
+  } else {
+    sfx.playTap();
+    const breakTxt = verdict.prevStreak >= 2 ? `（${verdict.prevStreak} 连胜中断）` : '';
+    rarityGuessDockEl.innerHTML = `
+      <div class="rg-verdict-box is-miss">
+        <div class="rg-verdict-title">💦 猜错啦！你猜了 ${verdict.guessedRarity}，其实 TA 是 <b style="color:${trueR.color}">${trueR.key} · ${trueR.label}</b> ${breakTxt}</div>
+        <div class="rg-verdict-sub">真实资历：${verdict.card.honorSummary || verdict.card.fanBadge} · 卡片溜回星海啦</div>
+        <div class="rg-action-row">
+          <button type="button" class="rg-act-btn is-miss-next" id="btn-rg-miss-next">😣 记住了 · 再点猫巫挑战下一位 ▸</button>
+        </div>
+      </div>
+    `;
+    rarityGuessDockEl.querySelector('#btn-rg-miss-next')?.addEventListener('click', () => {
+      exitRevealToMaowu(null, null);
+    });
+  }
+  updateTopAndBag();
+}
+
 // ================= REVEAL & FELLOW FAN ROSTER FLOW =================
 function openRevealFlow(items) {
   galleryMode = 'reveal';
@@ -528,8 +679,11 @@ function openRevealFlow(items) {
   revealedCount = 1;
   galleryIndex = 0;
   lastRevealAdvanceAt = performance.now();
+  revealGuessPending = true;
+  lastGuessVerdict = null;
 
   stopHoldFeed();
+  dismissSwipeGuide();
   galleryOverlayEl.classList.remove('album-mode');
   galleryTopBarEl.classList.add('hidden');
   backpackGridWrapEl.classList.add('hidden');
@@ -542,13 +696,10 @@ function openRevealFlow(items) {
   galleryOverlayEl.classList.remove('hidden');
 
   appendRevealedCardSlot(0);
-  dismissOrbGuide();
-  if (tutorialStep === 'tap_orb_1') {
-    setTutorialStep('swipe_1');
-    showSideSwipeGuides();
-  } else if (tutorialStep === 'tap_orb_2') {
-    setTutorialStep('swipe_2');
+  if (items[0]?.card) {
+    renderRarityGuessDock(items[0].card);
   }
+  dismissOrbGuide();
 }
 
 function appendRevealedCardSlot(idx) {
@@ -556,7 +707,7 @@ function appendRevealedCardSlot(idx) {
   const slot = document.createElement('div');
   slot.className = 'carousel-slot pre-deal';
   slot.dataset.index = String(idx);
-  slot.appendChild(buildArtCard(item.card, { isNew: item.isNew }));
+  slot.appendChild(buildArtCard(item.card, { isNew: item.isNew, isMystery: true }));
 
   carouselStageEl.appendChild(slot);
   galleryIndex = idx;
@@ -631,6 +782,8 @@ function openBackpackGallery() {
   if (isAnimating) return;
   sfx.playTap();
   stopHoldFeed();
+  revealGuessPending = false;
+  rarityGuessDockEl?.classList.add('hidden');
   expCardBarWrapEl.classList.add('hidden');
   orbCanvas.setOrbVisible(false);
 
@@ -894,7 +1047,8 @@ function prevCard() {
 }
 
 function closeGalleryWithAnimation() {
-  if (!galleryMode || isAnimating) return;
+  if (!galleryMode || isAnimating || revealGuessPending) return;
+  rarityGuessDockEl?.classList.add('hidden');
   dismissSwipeGuide();
   if (galleryMode === 'reveal' && pendingStepAfterReveal) {
     const nextStep = pendingStepAfterReveal;
@@ -1407,7 +1561,7 @@ function bindEvents() {
   let draggedSlot = null;
 
   carouselStageEl?.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button') || isAnimating) return;
+    if (e.target.closest('button') || isAnimating || revealGuessPending) return;
     swipeStartX = e.clientX;
     swipeStartY = e.clientY;
     swipeStartTime = performance.now();
@@ -1482,12 +1636,13 @@ function bindEvents() {
       else if (tutorialStep === 'swipe_2') pendingStepAfterReveal = 'feed_card';
 
       const activeCard = galleryItems[galleryIndex]?.card;
+      const wonCard = !galleryMode || galleryMode !== 'reveal' || lastGuessVerdict?.correct;
       if (swipedLeft) {
         const sl = slot?.querySelector('.swipe-stamp-left');
         if (sl) sl.style.opacity = '1';
         slot?.classList.add('flying-left');
         sfx.playTap();
-        showEvolutionBanner('👋 已收入同好名册，继续偶遇下一颗星！');
+        showEvolutionBanner(wonCard ? '👋 已收入同好名册，继续挑战下一位！' : '👋 继续找猫巫挑战下一位同好！');
       } else {
         const sr = slot?.querySelector('.swipe-stamp-right');
         if (sr) sr.style.opacity = '1';
@@ -1496,6 +1651,8 @@ function bindEvents() {
         sfx.playChargeStep(4);
         showEvolutionBanner(`💖 有缘贴贴！已为「${activeCard?.nickname || '同好'}」点亮 +1 星海共鸣`);
       }
+
+      rarityGuessDockEl?.classList.add('hidden');
 
       isAnimating = true;
       setTimeout(() => {
@@ -1593,8 +1750,14 @@ function bindEvents() {
     }
     lookupErrorEl?.classList.add('hidden');
     lookupModalEl?.classList.add('hidden');
-    sfx.playOrbBurst(found.rarity === 'UR' || found.rarity === 'SSR' ? found.rarity : 'SR', 2);
-    openAlbumCardZoom(found);
+    if (found.isMine || store.state.collection[found.id]) {
+      sfx.playOrbBurst(found.rarity === 'UR' || found.rarity === 'SSR' ? found.rarity : 'SR', 2);
+      openAlbumCardZoom(found);
+    } else {
+      sfx.playOrbBurst('SR', 2);
+      const challenge = store.prepareCardChallenge(found);
+      if (challenge) openRevealFlow(challenge.items);
+    }
   };
 
   document.getElementById('btn-home-lookup')?.addEventListener('click', openCodeLookupModal);
@@ -1800,7 +1963,8 @@ function boot() {
     const card = store.getCard(target.dataset.cardId) || store.getDraftPreviewCard().card;
     if (!card) return;
     const ctx = target.getContext('2d');
-    if (ctx) renderCardSceneFrame(ctx, card, cardBgFrame);
+    const isMys = target.dataset.mystery === '1';
+    if (ctx) renderCardSceneFrame(ctx, isMys ? { ...card, rarity: 'SR' } : card, cardBgFrame);
   }, 220);
 }
 

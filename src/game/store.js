@@ -7,6 +7,7 @@ import {
   hydrateFanCardFields,
   formatFanShareCode,
   normalizeAuthorRelation,
+  buildMaowuRadarClue,
 } from '../data/fanTagsAndPool.js';
 import { CARD_EXP_MAP, WORLD_STAGES, getWorldProgress } from '../data/worldLevels.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
@@ -94,7 +95,10 @@ function createInitialState() {
     extraPoolLikes: {},
     expCards: { N: 0, R: 0, SR: 0, SSR: 0, UR: 0 },
     worldExp: 0,
-    remainingDraws: 25,
+    remainingDraws: 30,
+    judgeStreak: 0,
+    bestJudgeStreak: 0,
+    totalJudgedCorrect: 0,
     achievementsClaimed: {},
     soundEnabled: true,
   };
@@ -310,7 +314,7 @@ export class MillionFansStore {
 
     this.state.myCard = finalized;
     if (isFirstSubmit) {
-      this.state.remainingDraws = Math.max(25, this.state.remainingDraws || 0);
+      this.state.remainingDraws = Math.max(30, this.state.remainingDraws || 0);
     }
     this._emit();
     this.refreshCloudLeaderboard();
@@ -357,9 +361,6 @@ export class MillionFansStore {
     const cloudCard = await cloudLookupCardByCode(txt);
     if (cloudCard) {
       this.state.importedCards[cloudCard.id] = cloudCard;
-      if (!this.state.collection[cloudCard.id] && !cloudCard.isMine) {
-        this.state.collection[cloudCard.id] = { count: 1, firstObtainedAt: Date.now(), favorite: false };
-      }
       this._emit();
       return cloudCard;
     }
@@ -368,9 +369,6 @@ export class MillionFansStore {
     const decoded = decodePortableFanToken(txt);
     if (decoded) {
       this.state.importedCards[decoded.id] = decoded;
-      if (!this.state.collection[decoded.id]) {
-        this.state.collection[decoded.id] = { count: 1, firstObtainedAt: Date.now(), favorite: false };
-      }
       this._emit();
       return decoded;
     }
@@ -491,8 +489,9 @@ export class MillionFansStore {
   }
 
   /**
-   * Prioritizes drawing REAL user-submitted Bilibili Fan Cards from https://api.mowulemm.com/v1/million-fans/draw!
-   * Falls back to warm starter cards only during cold-start (when all current real cloud cards are already collected) or offline.
+   * Spawns a Mystery Fellow-Fan Encounter!
+   * IMPORTANT: Card is ONLY added to `collection` & `expCards` if the player correctly guesses its rarity
+   * via `submitRarityGuess(cardId, guessedRarity)`!
    */
   async drawBatchAsync() {
     if (!this.hasSubmittedCard()) return null;
@@ -502,6 +501,7 @@ export class MillionFansStore {
 
     const excludeIds = Object.keys(this.state.collection);
     if (this.state.myCard?.id) excludeIds.push(this.state.myCard.id);
+    if (this._lastEncounterId) excludeIds.push(this._lastEncounterId);
 
     let picked = null;
     const cloudDraw = await cloudDrawRandomCard(excludeIds);
@@ -513,9 +513,10 @@ export class MillionFansStore {
 
     if (!picked) {
       const pool = this.getAllPoolCards().filter((c) => !c.isMine);
-      const uncollected = pool.filter((c) => !this.state.collection[c.id]);
-      if (uncollected.length > 0) {
-        picked = { ...uncollected[Math.floor(Math.random() * uncollected.length)] };
+      const uncollected = pool.filter((c) => !this.state.collection[c.id] && c.id !== this._lastEncounterId);
+      const fallbackUncollected = uncollected.length > 0 ? uncollected : pool.filter((c) => !this.state.collection[c.id]);
+      if (fallbackUncollected.length > 0) {
+        picked = { ...fallbackUncollected[Math.floor(Math.random() * fallbackUncollected.length)] };
       } else if (cloudDraw?.card && !cloudDraw.card.isMine) {
         picked = { ...cloudDraw.card };
         this.state.importedCards[picked.id] = { ...cloudDraw.card };
@@ -524,37 +525,103 @@ export class MillionFansStore {
       }
     }
 
+    this._lastEncounterId = picked.id;
     const resonance = computeTagResonance(this.state.myCard, picked);
-    let effectiveRarity = picked.rarity;
-    if (resonance.critUpgrade) {
-      const rIdx = RARITY_ORDER.indexOf(effectiveRarity);
-      if (rIdx >= 0 && rIdx < RARITY_ORDER.length - 1) {
-        effectiveRarity = RARITY_ORDER[rIdx + 1];
-      }
-    }
-    picked.rarity = effectiveRarity;
     picked.resonanceMatches = resonance.matches;
     picked.similarityPct = resonance.similarityPct;
     picked.resonanceCrit = resonance.critUpgrade;
+    picked.radarClue = buildMaowuRadarClue(picked);
 
-    const existing = this.state.collection[picked.id];
-    const isNew = !existing;
-    if (isNew) {
-      this.state.collection[picked.id] = {
-        count: 1,
-        firstObtainedAt: Date.now(),
-        favorite: false,
-      };
-    } else {
-      existing.count += 1;
-    }
-
-    this.state.expCards[effectiveRarity] = (this.state.expCards[effectiveRarity] || 0) + 1;
+    const isNew = !this.state.collection[picked.id];
+    this.pendingEncounter = picked;
     this._emit();
 
     return {
       items: [{ card: picked, isNew, resonance }],
-      highestRarity: effectiveRarity,
+      highestRarity: 'SR',
+    };
+  }
+
+  /**
+   * Prepares a specific uncollected card (e.g. from `#搜粉` lookup) as a Rarity Guess Challenge!
+   */
+  prepareCardChallenge(card) {
+    if (!card) return null;
+    const resonance = computeTagResonance(this.state.myCard, card);
+    const enriched = {
+      ...card,
+      resonanceMatches: resonance.matches,
+      similarityPct: resonance.similarityPct,
+      resonanceCrit: resonance.critUpgrade,
+      radarClue: buildMaowuRadarClue(card),
+    };
+    this.pendingEncounter = enriched;
+    return {
+      items: [{ card: enriched, isNew: !this.state.collection[card.id], resonance }],
+    };
+  }
+
+  /**
+   * Evaluates the player's Rarity Guess (`N` / `R` / `SR` / `SSR` / `UR`).
+   * ONLY collects the card & grants EXP cards if `guessedRarity === trueRarity`!
+   */
+  submitRarityGuess(cardId, guessedRarity) {
+    const target =
+      (this.pendingEncounter && this.pendingEncounter.id === cardId ? this.pendingEncounter : null) ||
+      this.getCard(cardId);
+    if (!target) return null;
+
+    const trueRarity = target.rarity || 'R';
+    const correct = guessedRarity === trueRarity;
+    const prevStreak = this.state.judgeStreak || 0;
+    let streakBonusDraws = 0;
+    let expCardsGranted = 0;
+    let isNew = false;
+
+    if (correct) {
+      const nextStreak = prevStreak + 1;
+      this.state.judgeStreak = nextStreak;
+      this.state.bestJudgeStreak = Math.max(this.state.bestJudgeStreak || 0, nextStreak);
+      this.state.totalJudgedCorrect = (this.state.totalJudgedCorrect || 0) + 1;
+
+      const existing = this.state.collection[target.id];
+      isNew = !existing;
+      if (isNew) {
+        this.state.collection[target.id] = {
+          count: 1,
+          firstObtainedAt: Date.now(),
+          favorite: false,
+        };
+      } else {
+        existing.count += 1;
+      }
+
+      // Base 1 EXP card + 1 extra if high similarity (>=78%) or 3x streak milestone!
+      expCardsGranted = 1 + (target.similarityPct >= 78 || nextStreak % 3 === 0 ? 1 : 0);
+      this.state.expCards[trueRarity] = (this.state.expCards[trueRarity] || 0) + expCardsGranted;
+
+      if (nextStreak % 3 === 0) {
+        streakBonusDraws = 4;
+        this.state.remainingDraws = (this.state.remainingDraws || 0) + streakBonusDraws;
+      }
+    } else {
+      this.state.judgeStreak = 0;
+    }
+
+    this.pendingEncounter = null;
+    this._emit();
+
+    return {
+      correct,
+      guessedRarity,
+      trueRarity,
+      isNew,
+      prevStreak,
+      streak: this.state.judgeStreak,
+      bestStreak: this.state.bestJudgeStreak,
+      streakBonusDraws,
+      expCardsGranted,
+      card: target,
     };
   }
 
@@ -623,6 +690,7 @@ export class MillionFansStore {
       favCount,
       likedCount: Object.keys(this.state.likedCards || {}).length,
       worldLevel: this.getWorldStatus().level,
+      bestJudgeStreak: this.state.bestJudgeStreak || 0,
     };
   }
 
